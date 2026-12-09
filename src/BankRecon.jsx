@@ -158,8 +158,6 @@ export default function BankRecon() {
   const periods = forAccount.filter(s => showDone || !s.finalised)
 
   const st = (statements || []).find(s => s.statement_id === sid)
-  const bankShown = (bank || []).filter(r => !hideMatched || !r.matched)
-  const glShown = (glLines || []).filter(r => !hideMatched || !r.matched)
   const selTotalBank = (bank || []).filter(r => pickBank.includes(r.txn_id))
     .reduce((a, r) => a + num(r.amount), 0)
   const selTotalGl = (glLines || []).filter(r => pickGl.includes(r.line_id))
@@ -341,98 +339,45 @@ export default function BankRecon() {
       {bank && glLines && (
         <div className="twocol">
           <div className="card">
-            <h2>From the ledger ({glShown.length})</h2>
-            <RecSummary side="ledger" s={summary} out={outstanding} periodEnd={st && st.period_end} />
-            <table>
-              <tbody>
-                {glShown.length === 0 && (
-                  <tr><td className="muted">Nothing open.</td></tr>
-                )}
-                {glShown.map(r => (
-                  <tr key={r.line_id} className={r.matched ? 'muted' : ''}>
-                    <td style={{ width: 28 }}>
-                      <input type="checkbox" disabled={r.matched}
-                             checked={pickGl.includes(r.line_id)}
-                             onChange={() => toggle(setPickGl, r.line_id)} />
-                    </td>
-                    <td style={{ width: 92 }}>{r.entry_date}</td>
-                    <td style={{ width: 84 }} className="muted">{r.ref || ''}</td>
-                    <td>
-                      {r.descr}
-                      {r.carried_in && <span className="pill hold">carried in</span>}
-                    </td>
-                    <td className="money" style={{ width: 110 }}>{signed(r.amount)}</td>
-                    <td style={{ width: 62 }}>
-                      {r.matched && r.match_id && (
-                        <button disabled={!!busy} style={{ padding: '1px 8px', fontSize: 11 }}
-                                title="Breaks this match and puts both sides back on the open lists. Posts nothing."
-                                onClick={() => act('unmatch', () =>
-                                  rpc('bank_rec_unmatch', { p_match: r.match_id }))}>
-                          unmatch
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <h2>From the ledger</h2>
+            <RecSummary side="ledger" s={summary} out={outstanding} periodEnd={st && st.period_end}
+                        lines={glLines} idOf={r => r.line_id}
+                        picked={pickGl} onPick={id => toggle(setPickGl, id)} />
+            {!hideMatched && (
+              <MatchedTable rows={glLines.filter(r => r.matched)} idOf={r => r.line_id}
+                            dateOf={r => r.entry_date} busy={busy}
+                            onUnmatch={id => act('unmatch', () => rpc('bank_rec_unmatch', { p_match: id }))} />
+            )}
           </div>
 
           <div className="card">
-            <h2>From the statement ({bankShown.length})</h2>
-            <RecSummary side="statement" s={summary} out={outstanding} periodEnd={st && st.period_end} />
-            <table>
-              <tbody>
-                {bankShown.length === 0 && (
-                  <tr><td className="muted">Nothing open.</td></tr>
-                )}
-                {bankShown.map(r => [
-                  <tr key={r.txn_id} className={r.matched ? 'muted' : ''}>
-                    <td style={{ width: 28 }}>
-                      <input type="checkbox" disabled={r.matched}
-                             checked={pickBank.includes(r.txn_id)}
-                             onChange={() => toggle(setPickBank, r.txn_id)} />
-                    </td>
-                    <td style={{ width: 92 }}>{r.txn_date}</td>
-                    <td style={{ width: 84 }} className="muted">{r.ref || ''}</td>
-                    <td>
-                      {r.descr}
-                      {r.carried_in && <span className="pill hold" title="From an earlier period.">carried in</span>}
-                      {!r.has_entry && <span className="pill hold">no entry</span>}
-                    </td>
-                    <td className="money" style={{ width: 110 }}>{signed(r.amount)}</td>
-                    <td style={{ width: 118 }}>
-                      <button style={{ padding: '1px 8px', fontSize: 11 }}
-                              title={r.has_entry
-                                ? 'Open the entry behind this line and correct it, without leaving the reconciliation.'
-                                : 'Nothing is posted against this line yet. Code it here.'}
-                              onClick={() => openCoding(r.txn_id)}>
-                        {coding === r.txn_id ? 'close' : r.has_entry ? 'entry' : 'code'}
-                      </button>{' '}
-                      {r.matched && r.match_id && (
-                        <button disabled={!!busy} style={{ padding: '1px 8px', fontSize: 11 }}
-                                title="Breaks this match and puts both sides back on the open lists. Posts nothing."
-                                onClick={() => act('unmatch', () =>
-                                  rpc('bank_rec_unmatch', { p_match: r.match_id }))}>
-                          unmatch
-                        </button>
-                      )}
-                    </td>
-                  </tr>,
-                  coding === r.txn_id && (
-                    <tr key={r.txn_id + '-code'} className="expand">
-                      <td colSpan={6}>
-                        {!codingRow && <div className="loading">Reading…</div>}
-                        {codingRow && (
-                          <TxnEditor txn={codingRow} kind="plain"
-                                     onDone={() => { loadSides(); loadStatements() }} />
+            <h2>From the statement</h2>
+            <RecSummary side="statement" s={summary} out={outstanding} periodEnd={st && st.period_end}
+                        lines={bank} idOf={r => r.txn_id}
+                        picked={pickBank} onPick={id => toggle(setPickBank, id)}
+                        actions={r => (
+                          <button style={{ padding: '1px 8px', fontSize: 11 }}
+                                  title={r.has_entry
+                                    ? 'Open the entry behind this line and correct it, without leaving the reconciliation.'
+                                    : 'Nothing is posted against this line yet. Code it here.'}
+                                  onClick={() => openCoding(r.txn_id)}>
+                            {coding === r.txn_id ? 'close' : r.has_entry ? 'entry' : 'code'}
+                          </button>
                         )}
-                      </td>
-                    </tr>
-                  ),
-                ])}
-              </tbody>
-            </table>
+                        expand={r => coding === r.txn_id && (
+                          <>
+                            {!codingRow && <div className="loading">Reading…</div>}
+                            {codingRow && (
+                              <TxnEditor txn={codingRow} kind="plain"
+                                         onDone={() => { loadSides(); loadStatements() }} />
+                            )}
+                          </>
+                        )} />
+            {!hideMatched && (
+              <MatchedTable rows={bank.filter(r => r.matched)} idOf={r => r.txn_id}
+                            dateOf={r => r.txn_date} busy={busy}
+                            onUnmatch={id => act('unmatch', () => rpc('bank_rec_unmatch', { p_match: id }))} />
+            )}
           </div>
         </div>
       )}
@@ -466,12 +411,23 @@ const STATE_LABEL = {
   'from an earlier period': 'from an earlier period',
 }
 
-function RecSummary({ side, s, out, periodEnd }) {
+function RecSummary({ side, s, out, periodEnd, lines, idOf, picked, onPick, actions, expand }) {
   if (s === false) return <div className="muted" style={{ fontSize: 12, marginBottom: 10 }}>Totals unavailable — see the message above.</div>
   if (!s) return <div className="muted" style={{ fontSize: 12, marginBottom: 10 }}>Working out the totals…</div>
   const st = side === 'statement'
   const v = k => num(s[(st ? 'stmt_' : 'gl_') + k])
-  const items = Array.isArray(out) ? out.filter(o => o.side === side) : null
+  // Lines this period can still act on (open here, or carried in and not yet matched),
+  // keyed by id, so the outstanding list carries the tick boxes and buttons itself.
+  const live = new Map((lines || []).filter(r => !r.matched).map(r => [idOf(r), r]))
+  let items = Array.isArray(out) ? out.filter(o => o.side === side) : null
+  if (items) {
+    // anything open on screen that the outstanding list does not cover still has to be reachable
+    const seen = new Set(items.map(o => o.item_id))
+    const extra = [...live.values()].filter(r => !seen.has(idOf(r))).map(r => ({
+      side, item_id: idOf(r), item_date: r.entry_date || r.txn_date, ref: r.ref, descr: r.descr,
+      amount: r.amount, state: r.carried_in ? 'from an earlier period' : 'open', clears_in: null }))
+    items = [...items, ...extra]
+  }
   const outTotal = round2((items || []).reduce((a, o) => a + num(o.amount), 0))
   const opening = v('opening'), closing = v('closing')
   const zero = x => Math.abs(x) < 0.005
@@ -505,22 +461,37 @@ function RecSummary({ side, s, out, periodEnd }) {
           {items && items.length === 0 && (
             <tr><td className="muted">None — everything to this date has cleared.</td></tr>
           )}
-          {(items || []).map(o => (
-            <tr key={o.item_id}>
-              <td style={{ width: 92 }}>{o.item_date}</td>
-              <td style={{ width: 76 }} className="muted">{o.ref || ''}</td>
-              <td>
-                {o.descr}{' '}
-                <span className={'pill ' + (o.state === 'open' ? 'hold' : 'soft')}
-                      title={o.state === 'clears later'
-                        ? 'Matched in the period ending ' + o.clears_in + ' — not yet on the other side at this date.'
-                        : undefined}>
-                  {o.state === 'clears later' ? `clears ${o.clears_in}` : (STATE_LABEL[o.state] || o.state)}
-                </span>
-              </td>
-              <td className="money" style={{ width: 110 }}>{signed(o.amount)}</td>
-            </tr>
-          ))}
+          {(items || []).map(o => {
+            const r = live.get(o.item_id)          // present only if it can be matched here
+            const more = r && expand ? expand(r) : null
+            return [
+              <tr key={o.item_id}>
+                <td style={{ width: 28 }}>
+                  {r && <input type="checkbox" checked={(picked || []).includes(o.item_id)}
+                               onChange={() => onPick && onPick(o.item_id)} />}
+                </td>
+                <td style={{ width: 92 }}>{o.item_date}</td>
+                <td style={{ width: 76 }} className="muted">{o.ref || ''}</td>
+                <td>
+                  {o.descr}{' '}
+                  <span className={'pill ' + (o.state === 'open' ? 'hold' : 'soft')}
+                        title={o.state === 'clears later'
+                          ? 'Matched in the period ending ' + o.clears_in + ' — not yet on the other side at this date.'
+                          : undefined}>
+                    {o.state === 'clears later' ? `clears ${o.clears_in}` : (STATE_LABEL[o.state] || o.state)}
+                  </span>
+                  {r && r.has_entry === false && <span className="pill hold">no entry</span>}
+                </td>
+                <td className="money" style={{ width: 110 }}>{signed(o.amount)}</td>
+                <td style={{ width: 62 }}>{r && actions ? actions(r) : null}</td>
+              </tr>,
+              more && (
+                <tr key={o.item_id + '-x'} className="expand">
+                  <td colSpan={6}>{more}</td>
+                </tr>
+              ),
+            ]
+          })}
         </tbody>
       </table>
 
@@ -553,6 +524,46 @@ function ReconciledBar({ s, out }) {
       {ok ? ' — they agree.'
           : <> — <span className="neg">difference {signed(diff)}</span>, not explained by outstanding items.</>}
     </div>
+  )
+}
+
+/**
+ * Lines already matched in this period, shown only when "Hide what's already matched"
+ * is unticked — the place to break a match. Everything still open lives in the
+ * outstanding list above, with its tick box and buttons.
+ */
+function MatchedTable({ rows, idOf, dateOf, busy, onUnmatch }) {
+  return (
+    <>
+      <div style={{ fontSize: 12, fontWeight: 600, margin: '10px 0 4px' }}>
+        Matched this period ({rows.length})
+      </div>
+      <table>
+        <tbody>
+          {rows.length === 0 && <tr><td className="muted">Nothing matched yet.</td></tr>}
+          {rows.map(r => (
+            <tr key={idOf(r)} className="muted">
+              <td style={{ width: 92 }}>{dateOf(r)}</td>
+              <td style={{ width: 76 }}>{r.ref || ''}</td>
+              <td>
+                {r.descr}
+                {r.carried_in && <span className="pill hold" title="From an earlier period.">carried in</span>}
+              </td>
+              <td className="money" style={{ width: 110 }}>{signed(r.amount)}</td>
+              <td style={{ width: 62 }}>
+                {r.match_id && (
+                  <button disabled={!!busy} style={{ padding: '1px 8px', fontSize: 11 }}
+                          title="Breaks this match and puts both sides back on the outstanding list. Posts nothing."
+                          onClick={() => onUnmatch(r.match_id)}>
+                    unmatch
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
   )
 }
 
