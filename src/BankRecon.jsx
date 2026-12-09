@@ -20,6 +20,7 @@ export default function BankRecon() {
   const [bank, setBank] = useState(null)
   const [glLines, setGlLines] = useState(null)
   const [summary, setSummary] = useState(null)
+  const [outstanding, setOutstanding] = useState(null)
   const [pickBank, setPickBank] = useState([])
   const [pickGl, setPickGl] = useState([])
   const [preview, setPreview] = useState(null)
@@ -42,16 +43,25 @@ export default function BankRecon() {
   useEffect(() => { loadStatements() }, [loadStatements])
 
   const loadSides = useCallback(async () => {
-    if (!sid) { setBank(null); setGlLines(null); setSummary(null); return }
-    setBank(null); setGlLines(null); setSummary(null); setPreview(null)
+    if (!sid) { setBank(null); setGlLines(null); setSummary(null); setOutstanding(null); return }
+    setBank(null); setGlLines(null); setSummary(null); setOutstanding(null); setPreview(null)
     setPickBank([]); setPickGl([]); setErr('')
     try {
-      const [b, g, sm] = await Promise.all([
+      // The totals are fetched on their own: if they fail, the lines still show and
+      // matching still works. Bundling them made one permission error blank the page.
+      const sumP = rpc('bank_rec_summary', { p_statement: sid })
+        .then(sm => setSummary(sm && sm[0] ? sm[0] : false))
+        .catch(e => { setSummary(false); setErr('Totals: ' + e.message) })
+      // What is still open at the period end, each side — the items that carry over.
+      const outP = rpc('bank_rec_outstanding', { p_statement: sid })
+        .then(o => setOutstanding(o || []))
+        .catch(e => { setOutstanding(false); setErr('Outstanding items: ' + e.message) })
+      const [b, g] = await Promise.all([
         rpc('bank_rec_bank', { p_statement: sid }),
         rpc('bank_rec_gl', { p_statement: sid }),
-        rpc('bank_rec_summary', { p_statement: sid }),
       ])
-      setBank(b); setGlLines(g); setSummary(sm && sm[0] ? sm[0] : null)
+      setBank(b); setGlLines(g)
+      await Promise.all([sumP, outP])
     } catch (e) { setErr(e.message) }
   }, [sid])
 
@@ -326,11 +336,13 @@ export default function BankRecon() {
 
       {sid && (!bank || !glLines) && <div className="loading">Reading both sides…</div>}
 
+      {bank && glLines && <ReconciledBar s={summary} out={outstanding} />}
+
       {bank && glLines && (
         <div className="twocol">
           <div className="card">
             <h2>From the ledger ({glShown.length})</h2>
-            <RecSummary side="ledger" s={summary} lines={glLines} />
+            <RecSummary side="ledger" s={summary} out={outstanding} periodEnd={st && st.period_end} />
             <table>
               <tbody>
                 {glShown.length === 0 && (
@@ -368,7 +380,7 @@ export default function BankRecon() {
 
           <div className="card">
             <h2>From the statement ({bankShown.length})</h2>
-            <RecSummary side="statement" s={summary} lines={bank} />
+            <RecSummary side="statement" s={summary} out={outstanding} periodEnd={st && st.period_end} />
             <table>
               <tbody>
                 {bankShown.length === 0 && (
@@ -429,36 +441,41 @@ export default function BankRecon() {
 }
 
 /**
- * The running sum for one side, top to bottom:
- *   opening + outstanding + matched (+ carried to the next period) = closing, then variance.
+ * One side of the reconciliation, as balances:
  *
- * Figures come from `bank_rec_summary`, not from the rows on screen, so "Hide what's
- * already matched" cannot change them.
+ *   opening + this period's movement = closing
+ *   closing − outstanding items      = reconciled balance
  *
- * Statement side: the variance is opening + this statement's own movement − its closing.
- * Anything other than zero means a bank line is missing or wrongly signed. It is the same
- * test `bank_rec_complete` refuses on, so it shows here before the error does.
+ * Outstanding items are everything dated on or before the period end that has not
+ * cleared in this period or an earlier one: unmatched lines, lines carried forward when
+ * a period was completed, and lines that are matched in a LATER period (a charge dated
+ * the 14th that the bank posts on the 15th). They are listed separately because they
+ * carry over — each one clears in a later period. Once they are taken off, the ledger
+ * and the statement should stand at the same figure; `ReconciledBar` compares the two.
  *
- * Ledger side: the ledger's own opening and closing for the GL account. The variance is
- * the ledger closing − the statement closing: how far the books are from the bank at
- * period end. Outstanding items on either side explain some or all of it. Where the
- * ledger holds no opening (PER keeps no 2025 ledger), the opening difference is part of
- * the variance, and it is shown separately so it is not mistaken for this period's error.
+ * Totals come from `bank_rec_summary` and the list from `bank_rec_outstanding`, not
+ * from the rows on screen, so "Hide what's already matched" cannot change them.
  *
- * Carried-in items belong to an earlier period. Their money is already inside the
- * opening, so they are listed for information and kept out of the sum.
+ * Statement side also shows whether the statement adds up on its own (opening + its own
+ * movement = its closing). Anything else means a bank line is missing or wrongly signed;
+ * it is the same test completing refuses on.
  */
-function RecSummary({ side, s, lines }) {
+const STATE_LABEL = {
+  'open': 'open',
+  'carried forward': 'carried forward',
+  'from an earlier period': 'from an earlier period',
+}
+
+function RecSummary({ side, s, out, periodEnd }) {
+  if (s === false) return <div className="muted" style={{ fontSize: 12, marginBottom: 10 }}>Totals unavailable — see the message above.</div>
   if (!s) return <div className="muted" style={{ fontSize: 12, marginBottom: 10 }}>Working out the totals…</div>
   const st = side === 'statement'
-  const own = (lines || []).filter(r => !r.carried_in)
-  const nOut = own.filter(r => !r.matched).length
-  const nMat = own.filter(r => r.matched).length
-  const nIn = (lines || []).filter(r => r.carried_in).length
   const v = k => num(s[(st ? 'stmt_' : 'gl_') + k])
-  const variance = v('variance')
-  const openDiff = st ? 0 : round2(num(s.gl_opening) - num(s.stmt_opening))
+  const items = Array.isArray(out) ? out.filter(o => o.side === side) : null
+  const outTotal = round2((items || []).reduce((a, o) => a + num(o.amount), 0))
+  const opening = v('opening'), closing = v('closing')
   const zero = x => Math.abs(x) < 0.005
+  const who = st ? 'statement' : 'ledger'
   const row = (label, amount, opts = {}) => (
     <tr className={opts.total ? 'total' : ''}>
       <td className={opts.muted ? 'muted' : ''}>{label}</td>
@@ -466,19 +483,76 @@ function RecSummary({ side, s, lines }) {
     </tr>
   )
   return (
-    <table style={{ marginBottom: 12 }}>
-      <tbody>
-        {row(st ? 'Opening per statement' : 'Opening per ledger', v('opening'))}
-        {row(`Outstanding (${nOut})`, v('outstanding'), { cls: zero(v('outstanding')) ? '' : 'neg' })}
-        {row(`Matched (${nMat})`, v('matched'))}
-        {!zero(v('carried_away')) && row('Carried to the next period', v('carried_away'), { muted: true })}
-        {row(st ? 'Closing per statement' : 'Closing per ledger', v('closing'), { total: true })}
-        {row(st ? 'Variance — does the statement add up?' : 'Variance — ledger vs statement closing',
-             variance, { cls: zero(variance) ? 'pos' : 'neg' })}
-        {!st && !zero(openDiff) && row('…of which the opening differs by', openDiff, { muted: true })}
-        {nIn > 0 && row(`Carried in from earlier (${nIn}), already in the opening`, v('carried_in'), { muted: true })}
-      </tbody>
-    </table>
+    <div style={{ marginBottom: 12 }}>
+      <table>
+        <tbody>
+          {row(`Opening per ${who}`, opening)}
+          {row('Movement this period', round2(closing - opening))}
+          {row(`Closing per ${who}`, closing, { total: true })}
+          {st && row(zero(v('variance')) ? 'Statement adds up on its own' : 'Statement does not add up by',
+                     v('variance'), { cls: zero(v('variance')) ? 'pos' : 'neg', muted: zero(v('variance')) })}
+        </tbody>
+      </table>
+
+      <div style={{ fontSize: 12, fontWeight: 600, margin: '10px 0 4px' }}>
+        Outstanding at {periodEnd || 'period end'} — carries to the next period
+        {items ? ` (${items.length})` : ''}
+      </div>
+      <table>
+        <tbody>
+          {out === false && <tr><td className="muted">Unavailable — see the message above.</td></tr>}
+          {!items && out !== false && <tr><td className="muted">Reading…</td></tr>}
+          {items && items.length === 0 && (
+            <tr><td className="muted">None — everything to this date has cleared.</td></tr>
+          )}
+          {(items || []).map(o => (
+            <tr key={o.item_id}>
+              <td style={{ width: 92 }}>{o.item_date}</td>
+              <td style={{ width: 76 }} className="muted">{o.ref || ''}</td>
+              <td>
+                {o.descr}{' '}
+                <span className={'pill ' + (o.state === 'open' ? 'hold' : 'soft')}
+                      title={o.state === 'clears later'
+                        ? 'Matched in the period ending ' + o.clears_in + ' — not yet on the other side at this date.'
+                        : undefined}>
+                  {o.state === 'clears later' ? `clears ${o.clears_in}` : (STATE_LABEL[o.state] || o.state)}
+                </span>
+              </td>
+              <td className="money" style={{ width: 110 }}>{signed(o.amount)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <table style={{ marginTop: 6 }}>
+        <tbody>
+          {row('Less outstanding items', -outTotal, { muted: zero(outTotal) })}
+          {row(`Reconciled ${who} balance`, round2(closing - outTotal), { total: true })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+/**
+ * The one test that matters once outstanding items are set aside: the ledger's
+ * reconciled balance and the statement's must be the same. A difference here is not
+ * timing — it is something missing, doubled or mis-dated, or an opening balance that
+ * does not match the bank.
+ */
+function ReconciledBar({ s, out }) {
+  if (!s || !Array.isArray(out)) return null
+  const tot = side => out.filter(o => o.side === side).reduce((a, o) => a + num(o.amount), 0)
+  const gl = round2(num(s.gl_closing) - tot('ledger'))
+  const stmt = round2(num(s.stmt_closing) - tot('statement'))
+  const diff = round2(gl - stmt)
+  const ok = Math.abs(diff) < 0.005
+  return (
+    <div className={'note ' + (ok ? 'good' : '')} style={{ marginBottom: 12 }}>
+      Reconciled balance — ledger <b>{signed(gl)}</b>, statement <b>{signed(stmt)}</b>
+      {ok ? ' — they agree.'
+          : <> — <span className="neg">difference {signed(diff)}</span>, not explained by outstanding items.</>}
+    </div>
   )
 }
 
