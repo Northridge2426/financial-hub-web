@@ -4,6 +4,7 @@ import { money, today } from './format.js'
 import { useEntities } from './useEntities.js'
 import ProjectLines from './ProjectLines.jsx'
 import PeriodPicker from './PeriodPicker.jsx'
+import ProjectNotes from './ProjectNotes.jsx'
 
 const num = v => Number(v) || 0
 const signed = v => (num(v) < 0 ? '−$' : '$') + money(Math.abs(num(v)))
@@ -35,7 +36,7 @@ export default function Projects() {
   const entities = useEntities()
 
   const loadProjects = () =>
-    supabase.from('projects').select('id,name').eq('active', true).order('name')
+    supabase.from('projects').select('id,name,notes').eq('active', true).order('name')
       .then(({ data }) => setProjects(data || []))
 
   useEffect(() => { loadProjects() }, [])
@@ -138,6 +139,10 @@ export default function Projects() {
         )}
       </div>
 
+      <ProjectNotes
+        projects={picked.length ? projects.filter(p => picked.includes(p.id)) : projects}
+        onSaved={loadProjects} />
+
       {err && <div className="err">{err}</div>}
       {!data && !err && <div className="loading">Reading…</div>}
 
@@ -207,6 +212,12 @@ export default function Projects() {
             return byProject.map(g => (
               <div className="card" key={g.project}>
                 <h2>{g.project}</h2>
+                {(() => {
+                  const note = (projects.find(p => p.id === g.id) || {}).notes
+                  return note
+                    ? <div className="note" style={{ whiteSpace: 'pre-wrap', fontSize: 12.5, marginBottom: 8 }}>{note}</div>
+                    : null
+                })()}
                 <table>
                   <thead>
                     <tr>

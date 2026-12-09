@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase, rpc } from './supabase.js'
 import { money, today } from './format.js'
 import PeriodPicker from './PeriodPicker.jsx'
+import ProjectPicker from './ProjectPicker.jsx'
+import DocLink from './DocLink.jsx'
 
 const num = v => Number(v) || 0
 
@@ -13,7 +15,34 @@ const num = v => Number(v) || 0
  * uuid, and PostgREST resolves overloads by argument name, so it cannot choose
  * between them. General ledger accounts use `gl_account_ledger`, which is not
  * overloaded and takes a source — the hub's own postings, or Sage's.
+ *
+ * Project tags are editable on lines posted here. gl_account_ledger carries only
+ * the mirror of the first tag (journal_lines.project_id), so the full set comes
+ * from `web_line_projects` and each change goes through `set_line_projects`,
+ * which rewrites the tags and the mirror together. A line in a finalised period
+ * or a closed year is refused by the journal_lines triggers; the refusal is
+ * shown and the pill goes back to what is stored. Sage lines are history and
+ * stay read-only.
+ *
+ * The "n docs" pills copy each document's Windows path (see DocLink). The paths
+ * come from `web_ledger_docs`, keyed by line id on the GL view and by the
+ * transaction ref on the bank view — the same receipts the counts are taken from.
  */
+
+/** One copy-path pill per document; a count pill if the paths aren't in yet. */
+function Docs({ list, count }) {
+  const n = Number(count) || 0
+  if (!list || list.length === 0) {
+    return n > 0 ? <span className="pill">{n} doc{n === 1 ? '' : 's'}</span> : null
+  }
+  return list.map((d, i) => d.path
+    ? <DocLink key={d.receipt_id + i} path={d.path}
+               label={d.doc_no || (list.length > 1 ? `doc ${i + 1}` : 'doc')}
+               title={`${d.filename || d.path} — click to copy the path`} />
+    : <span key={d.receipt_id + i} className="pill hold" title="This document has no stored file">
+        {d.doc_no || 'doc'} · no file
+      </span>)
+}
 export default function Ledger() {
   const [kind, setKind] = useState('bank')
   const [accounts, setAccounts] = useState([])
@@ -24,6 +53,13 @@ export default function Ledger() {
   const [to, setTo] = useState(today())
   const [rows, setRows] = useState(null)
   const [err, setErr] = useState('')
+  const [projects, setProjects] = useState([])
+  const [tags, setTags] = useState({})       // line_id -> [project ids]
+  const [tagsReady, setTagsReady] = useState(false)
+  const [saving, setSaving] = useState({})   // line_id -> true while a write is out
+  const [tagErr, setTagErr] = useState('')
+  const queue = useRef({})                   // line_id -> promise, so ticks save in order
+  const [docs, setDocs] = useState({})       // line_id or ref -> [{ path, doc_no, … }]
 
   useEffect(() => {
     supabase.from('accounts').select('id,name').eq('active', true).order('name')
@@ -31,6 +67,10 @@ export default function Ledger() {
     supabase.from('v_gl_accounts_with_activity')
       .select('id,business,number,name,lines').order('business').order('number')
       .then(({ data }) => setGlAccounts(data || []))
+    // all projects, inactive too: an old line may carry a retired tag, and it
+    // must still show and be removable
+    supabase.from('projects').select('id,name,active').order('name')
+      .then(({ data }) => setProjects(data || []))
   }, [])
 
   // Switching kind invalidates the chosen account.
@@ -44,6 +84,68 @@ export default function Ledger() {
       : rpc('gl_account_ledger', { p_gl_account: acct, p_from: from, p_to: to, p_source: source })
     call.then(setRows).catch(e => setErr(e.message))
   }, [acct, kind, source, from, to])
+
+  // Full tag set for the lines on screen (posted-here GL lines only).
+  useEffect(() => {
+    setTags({}); setTagErr(''); setTagsReady(false)
+    if (kind !== 'gl' || source !== 'hub' || !rows || rows.length === 0) return
+    const ids = rows.map(r => r.line_id).filter(Boolean)
+    rpc('web_line_projects', { p_lines: ids })
+      .then(d => {
+        setTags(Object.fromEntries(d.map(x => [x.line_id, x.project_ids || []])))
+        setTagsReady(true)
+      })
+      .catch(e => setTagErr(e.message))
+  }, [rows, kind, source])
+
+  // Document paths for the lines on screen that have any.
+  useEffect(() => {
+    setDocs({})
+    if (!rows || rows.length === 0) return
+    if (kind === 'gl' && source !== 'hub') return
+    const withDocs = rows.filter(r => Number(r.docs) > 0)
+    if (withDocs.length === 0) return
+    const args = kind === 'gl'
+      ? { p_lines: withDocs.map(r => r.line_id), p_refs: null }
+      : { p_lines: null, p_refs: withDocs.map(r => r.ref).filter(Boolean) }
+    rpc('web_ledger_docs', args).then(d => {
+      const m = {}
+      d.forEach(x => { const k = x.line_id || x.ref; (m[k] = m[k] || []).push(x) })
+      setDocs(m)
+    }).catch(() => {})   // the count pills still show; nothing else depends on this
+  }, [rows, kind, source])
+
+  const activeProjects = useMemo(() => projects.filter(p => p.active !== false), [projects])
+
+  // The picker's list for one line: every active project, plus any retired one
+  // this line is already tagged with.
+  function pickList(on) {
+    const extra = projects.filter(p => p.active === false && on.includes(p.id))
+    return extra.length ? [...activeProjects, ...extra] : activeProjects
+  }
+
+  function retag(lineId, next) {
+    const before = tags[lineId] || []
+    setTagErr('')
+    setTags(t => ({ ...t, [lineId]: next }))
+    setSaving(s => ({ ...s, [lineId]: true }))
+    const prev = queue.current[lineId] || Promise.resolve()
+    const p = prev.catch(() => {})
+      .then(() => rpc('set_line_projects', { p_line: lineId, p_projects: next }))
+      .catch(e => {
+        setTagErr(e.message)
+        setTags(t => ({ ...t, [lineId]: before }))
+        throw e
+      })
+      .finally(() => {
+        if (queue.current[lineId] === p) {
+          delete queue.current[lineId]
+          setSaving(s => { const c = { ...s }; delete c[lineId]; return c })
+        }
+      })
+    queue.current[lineId] = p
+    p.catch(() => {})   // the error is already on screen; don't also leave it unhandled
+  }
 
   const list = kind === 'bank' ? accounts : glAccounts
   const picked = useMemo(() => list.find(a => a.id === acct), [list, acct])
@@ -82,6 +184,7 @@ export default function Ledger() {
       </div>
 
       {err && <div className="err">{err}</div>}
+      {tagErr && <div className="err">Project tags not saved — {tagErr}</div>}
       {!acct && <div className="card"><div className="muted">Pick an account.</div></div>}
       {acct && !rows && !err && <div className="loading">Reading…</div>}
       {rows && rows.length === 0 && (
@@ -126,7 +229,7 @@ export default function Ledger() {
                       <td style={{ fontSize: 11 }}>
                         {r.reviewed && <span className="pill soft">reviewed</span>}
                         {!r.has_entry && <span className="pill hold">no entry</span>}
-                        {num(r.docs) > 0 && <span className="pill">{r.docs} doc{num(r.docs) === 1 ? '' : 's'}</span>}
+                        <Docs list={docs[r.ref]} count={r.docs} />
                       </td>
                     </tr>
                   ))}
@@ -140,7 +243,7 @@ export default function Ledger() {
                     <th style={{ width: 90 }}>Ref</th>
                     <th style={{ width: 100 }}>Entry</th>
                     <th>Description</th>
-                    <th style={{ width: 130 }}>Project</th>
+                    <th style={{ width: 160 }}>Project</th>
                     <th className="num" style={{ width: 110 }}>Debit</th>
                     <th className="num" style={{ width: 110 }}>Credit</th>
                     <th className="num" style={{ width: 120 }}>Balance</th>
@@ -155,9 +258,20 @@ export default function Ledger() {
                       <td>
                         {r.description}
                         {r.reconciled && <span className="pill soft">reconciled</span>}
-                        {num(r.docs) > 0 && <span className="pill">{r.docs} doc{num(r.docs) === 1 ? '' : 's'}</span>}
+                        <Docs list={docs[r.line_id]} count={r.docs} />
                       </td>
-                      <td className="muted" style={{ fontSize: 12 }}>{r.project || ''}</td>
+                      <td className="muted" style={{ fontSize: 12 }}>
+                        {source === 'hub' && r.line_id ? (
+                          <ProjectPicker
+                            value={tags[r.line_id] || []}
+                            projects={pickList(tags[r.line_id] || [])}
+                            onChange={next => retag(r.line_id, next)}
+                            label="+ project"
+                            disabled={!tagsReady}
+                          />
+                        ) : (r.project || '')}
+                        {saving[r.line_id] && <span className="muted"> saving…</span>}
+                      </td>
                       <td className="money">{num(r.debit) ? money(r.debit) : ''}</td>
                       <td className="money">{num(r.credit) ? money(r.credit) : ''}</td>
                       <td className="money"><b>{money(r.running)}</b></td>
