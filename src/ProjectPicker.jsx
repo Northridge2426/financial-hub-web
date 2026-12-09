@@ -16,8 +16,13 @@ import { useEffect, useRef, useState } from 'react'
  *   value     array of project ids
  *   onChange  called with the new array
  *   projects  [{ id, name }] — the caller already has this list
+ *   summary   optional button text, replacing the list of tagged names
+ *   selectAll show "all" / "none" instead of "clear" — for a filter, where
+ *             every project starts ticked
+ *   className extra class on the button
  */
-export default function ProjectPicker({ value, projects, onChange, disabled, label = 'projects' }) {
+export default function ProjectPicker({ value, projects, onChange, disabled, label = 'projects',
+                                        summary, selectAll, className = '' }) {
   const [open, setOpen] = useState(false)
   const [at, setAt] = useState(null)
   const btn = useRef(null)
@@ -47,9 +52,9 @@ export default function ProjectPicker({ value, projects, onChange, disabled, lab
 
   return (
     <>
-      <button ref={btn} className="projbtn" disabled={disabled} onClick={show}
+      <button ref={btn} className={('projbtn ' + className).trim()} disabled={disabled} onClick={show}
               title={names.length ? names.join(', ') : 'No project tags'}>
-        {names.length ? (names.length > 2 ? `${names.length} projects` : names.join(', ')) : label}
+        {summary ?? (names.length ? (names.length > 2 ? `${names.length} projects` : names.join(', ')) : label)}
       </button>
 
       {open && at && (
@@ -65,8 +70,11 @@ export default function ProjectPicker({ value, projects, onChange, disabled, lab
               </label>
             ))}
             <div className="bar" style={{ margin: '6px 0 0', padding: 0 }}>
+              {selectAll && on.length < projects.length && (
+                <button onClick={() => onChange(projects.map(p => p.id))}>all</button>
+              )}
               {on.length > 0 && (
-                <button onClick={() => onChange([])}>clear</button>
+                <button onClick={() => onChange([])}>{selectAll ? 'none' : 'clear'}</button>
               )}
               <span style={{ flex: 1 }} />
               <button onClick={() => setOpen(false)}>Done</button>

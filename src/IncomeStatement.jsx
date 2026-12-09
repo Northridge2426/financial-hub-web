@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
-import { rpc } from './supabase.js'
+import { rpc, supabase } from './supabase.js'
 import { today } from './format.js'
 import { useEntities } from './useEntities.js'
 import { useReportGroups } from './useReportGroups.js'
 import StatementTable from './StatementTable.jsx'
 import PeriodPicker from './PeriodPicker.jsx'
+import ProjectPicker from './ProjectPicker.jsx'
 
 const ALL = '__ALL__'
 
@@ -16,6 +17,16 @@ export default function IncomeStatement() {
   const [err, setErr] = useState('')
   const entities = useEntities()
   const { groups, groupErr } = useReportGroups()
+  // The filter is kept as the projects LEFT OUT, so every project — including
+  // one added later — starts included, and an empty list means no filter.
+  const [projects, setProjects] = useState([])
+  const [excluded, setExcluded] = useState([])
+
+  useEffect(() => {
+    // inactive projects too: a line in an old period can still carry one
+    supabase.from('projects').select('id,name,active').order('name')
+      .then(({ data }) => setProjects(data || []))
+  }, [])
 
   useEffect(() => {
     if (!biz) { setRows(null); return }
@@ -23,24 +34,33 @@ export default function IncomeStatement() {
     const all = biz === ALL
     const grp = groups.find(g => g.key === biz)
     if (biz.startsWith('grp:') && !grp) return        // groups still loading
-    const call = all
-      ? rpc('income_statement_combined', { p_from: from, p_to: to })
-      : grp
-        ? rpc('income_statement_group', { p_from: from, p_to: to, p_codes: grp.codes })
-        : rpc('income_statement', { p_business: biz, p_from: from, p_to: to })
-    call
+    // One function for every scope, so a project filter means the same thing
+    // whether the report is one entity, a proprietor group or all of them.
+    rpc('income_statement_filtered', {
+      p_from: from,
+      p_to: to,
+      p_codes: all ? null : grp ? grp.codes : [biz],
+      p_exclude_projects: excluded.length ? excluded : null,
+    })
       .then(d => setRows([...d].sort((a, b) =>
         (a.sort_order - b.sort_order) ||
         String(a.business || '').localeCompare(String(b.business || '')) ||
         String(a.number || '').localeCompare(String(b.number || '')))))
       .catch(e => setErr(e.message))
-  }, [biz, from, to, groups])
+  }, [biz, from, to, groups, excluded])
 
   const grp = groups.find(g => g.key === biz)
   const all = biz === ALL
   const multi = all || !!grp
   const title = all ? 'Combined — all entities' : grp ? grp.label : biz
   const revenue = Number((rows || []).find(r => r.name === 'Total revenue')?.amount || 0)
+
+  const kept = projects.filter(p => !excluded.includes(p.id)).map(p => p.id)
+  const leftOut = projects.filter(p => excluded.includes(p.id)).map(p => p.name)
+  const projSummary = !excluded.length ? 'All projects'
+    : !kept.length ? 'No projects'
+    : leftOut.length <= 2 ? 'All but ' + leftOut.join(', ')
+    : `${kept.length} of ${projects.length} projects`
 
   return (
     <div className="page">
@@ -60,6 +80,9 @@ export default function IncomeStatement() {
         <input id="isFrom" type="date" value={from} onChange={e => setFrom(e.target.value)} />
         <label htmlFor="isTo">To</label>
         <input id="isTo" type="date" value={to} onChange={e => setTo(e.target.value)} />
+        <ProjectPicker projects={projects} value={kept} selectAll className="inbar"
+                       summary={projSummary}
+                       onChange={sel => setExcluded(projects.filter(p => !sel.includes(p.id)).map(p => p.id))} />
       </div>
 
       {err && <div className="err">{err}</div>}
@@ -71,7 +94,10 @@ export default function IncomeStatement() {
           <h2 className="rpt-title">
             {title} — income statement
           </h2>
-          <div className="muted" style={{ marginBottom: 12, fontSize: 12 }}>{from} to {to}</div>
+          <div className="muted" style={{ marginBottom: 12, fontSize: 12 }}>
+            {from} to {to}
+            {leftOut.length > 0 && <> · excluding {leftOut.join(', ')}</>}
+          </div>
 
           {revenue === 0 && (
             <div className="note bad">
@@ -83,7 +109,17 @@ export default function IncomeStatement() {
           )}
 
           <StatementTable rows={rows} sections={['Revenue', 'Expenses', 'Net']}
-                          showBiz={multi} from={from} to={to} includeOpening={false} />
+                          showBiz={multi} from={from} to={to} includeOpening={false}
+                          excludeProjects={excluded} />
+
+          {leftOut.length > 0 && (
+            <p className="hint">
+              Leaving a project out removes every line tagged with it — the whole amount, even
+              where the same line is also tagged with a project you kept (the Starlink bill is a
+              Cabin cost and a Kris cost, so leaving out either removes it). Lines with no project
+              tag are always included.
+            </p>
+          )}
 
           {groupErr && (
             <p className="hint">Proprietor groups are unavailable — {groupErr}</p>

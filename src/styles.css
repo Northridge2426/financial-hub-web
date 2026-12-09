@@ -255,6 +255,8 @@ tr.rowsel td { background: #eef2ff; }
    as tall as the project list; this opens only when wanted. Positioned FIXED
    from the trigger's rect — a table cell clips an absolute pop-up. */
 .projbtn { padding: 1px 8px; font-size: 11px; white-space: nowrap; }
+/* the same picker used as a report filter in a selector bar */
+.projbtn.inbar { padding: 6px 10px; font-size: 13px; }
 .pickveil { position: fixed; inset: 0; z-index: 60; }
 .projpick {
   position: fixed; z-index: 61; min-width: 210px; max-height: 320px; overflow-y: auto;

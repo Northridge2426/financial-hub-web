@@ -10,7 +10,8 @@ import { money } from './format.js'
  * income in the combined view — has nothing behind it, so it must not look
  * clickable. That distinction is the whole reason this isn't a plain table.
  */
-export default function StatementTable({ rows, sections, showBiz, from, to, includeOpening }) {
+export default function StatementTable({ rows, sections, showBiz, from, to, includeOpening,
+                                        excludeProjects }) {
   const [openGl, setOpenGl] = useState(null)
   const [lines, setLines] = useState(null)
   const [lineErr, setLineErr] = useState('')
@@ -19,12 +20,16 @@ export default function StatementTable({ rows, sections, showBiz, from, to, incl
     if (openGl === gl) { setOpenGl(null); setLines(null); return }
     setOpenGl(gl); setLines(null); setLineErr('')
     try {
-      setLines(await rpc('report_drilldown', {
+      const args = {
         p_gl_account_id: gl,
         p_from: from,
         p_to: to,
         p_include_opening: !!includeOpening,
-      }))
+      }
+      // a project filter on the statement must hold in the lines behind it too
+      setLines(excludeProjects?.length
+        ? await rpc('report_drilldown_filtered', { ...args, p_exclude_projects: excludeProjects })
+        : await rpc('report_drilldown', args))
     } catch (e) { setLineErr(e.message) }
   }
 
