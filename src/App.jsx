@@ -26,6 +26,7 @@ import LedgerRec from './LedgerRec.jsx'
 import GeneralJournal from './GeneralJournal.jsx'
 import JournalEntry from './JournalEntry.jsx'
 import Accounts from './Accounts.jsx'
+import YearEnd from './YearEnd.jsx'
 import Allocations from './Allocations.jsx'
 
 import Actuals from './Actuals.jsx'
@@ -97,6 +98,7 @@ const MENUS = [
     { key: 'je',        label: 'Journal entry',         Component: JournalEntry },
     { key: 'accounts',  label: 'Accounts',              Component: Accounts },
     { key: 'alloc',     label: 'Saved allocations',     Component: Allocations },
+    { key: 'yearend',   label: 'Year end',              Component: YearEnd },
   ]},
   { key: 'rp', label: 'Reports', pages: [
     { key: 'reports',  label: 'Actuals by account', Component: Actuals },
