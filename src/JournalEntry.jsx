@@ -32,6 +32,7 @@ export default function JournalEntry() {
   const [date, setDate] = useState(today())
   const [memo, setMemo] = useState('')
   const [reference, setReference] = useState('')
+  const [reverseOn, setReverseOn] = useState('')   // an accrual that undoes itself
   const [lines, setLines] = useState([blank(), blank()])
   const [posting, setPosting] = useState(false)
   const [accounts, setAccounts] = useState([])
@@ -109,6 +110,7 @@ export default function JournalEntry() {
     .filter(x => x.diff !== 0)
   const filled = lines.filter(l => l.business && l.account && (num(l.debit) || num(l.credit)))
   const canPost = filled.length >= 2 && offBy.length === 0 && memo.trim() !== ''
+                  && !(reverseOn && reverseOn <= date)
 
   async function post() {
     setPosting(true); setErr(''); setMsg('')
@@ -120,14 +122,25 @@ export default function JournalEntry() {
         credit: num(l.credit) || 0,
         memo: l.memo || null,
       }))
-      const res = await rpc('record_journal_entry', {
-        p_date: date,
-        p_memo: memo.trim(),
-        p_lines: payload,
-        p_reference: reference.trim() || null,
-      })
+      // With a reverse-on date the entry posts twice: as written on its date, and
+      // swapped (debits <-> credits) on the reversal date, referenced to the first.
+      // Removing the entry later removes its reversal with it.
+      const res = reverseOn
+        ? await rpc('record_journal_entry_reversing', {
+            p_date: date,
+            p_memo: memo.trim(),
+            p_lines: payload,
+            p_reverse_on: reverseOn,
+            p_reference: reference.trim() || null,
+          })
+        : await rpc('record_journal_entry', {
+            p_date: date,
+            p_memo: memo.trim(),
+            p_lines: payload,
+            p_reference: reference.trim() || null,
+          })
       setMsg(typeof res === 'string' ? res : 'Posted.')
-      setLines([blank(), blank()]); setMemo(''); setReference('')
+      setLines([blank(), blank()]); setMemo(''); setReference(''); setReverseOn('')
       setRows(null); await load()
     } catch (e) { setErr(e.message) }
     setPosting(false)
@@ -145,6 +158,11 @@ export default function JournalEntry() {
                  onChange={e => setMemo(e.target.value)} style={{ width: 320 }} />
           <input placeholder="Reference (optional)" value={reference}
                  onChange={e => setReference(e.target.value)} style={{ width: 180 }} />
+          <label htmlFor="jeRev" title="For an accrual: the same entry, debits and credits swapped, is posted on this date. Leave blank for an ordinary entry.">
+            Reverse on
+          </label>
+          <input id="jeRev" type="date" value={reverseOn} onChange={e => setReverseOn(e.target.value)} />
+          {reverseOn && reverseOn <= date && <span className="pill bad">must be after the date</span>}
         </div>
 
         <table>

@@ -1,6 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { rpc } from './supabase.js'
-import { money, shortDate } from './format.js'
+import { money, shortDate, today } from './format.js'
+
+/** Where each checklist item is dealt with — the page that fixes it. */
+const WHERE = {
+  bsheet: 'Reports › Balance sheet', ledger: 'Ledger › Ledger details',
+  allout: 'Review › All outstanding', docpair: 'Review › Document matching',
+  prov: 'Financial overview › Provisional entries', proposed: 'Review › Proposed entries',
+  bankrecon: 'Bank › Bank reconciliation', gst: 'Reports › GST remittance', yearend: 'this page',
+}
+
+const when = ts => ts ? `${shortDate(ts.slice(0, 10))} ${ts.slice(11, 16)}` : ''
 
 /**
  * Year end — the Sage-style cycle, in three separate steps:
@@ -28,20 +38,29 @@ export default function YearEnd() {
   const [err, setErr] = useState('')
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState('')
+  const [checks, setChecks] = useState(null)
+  const [locks, setLocks] = useState([])
+  const [lockDate, setLockDate] = useState({})     // entity -> date typed
+  const [snaps, setSnaps] = useState([])
+  const [drift, setDrift] = useState(null)         // { year, rows }
+  const [history, setHistory] = useState([])
 
   const load = async () => {
     try {
-      const [y, e] = await Promise.all([rpc('fiscal_year_status'), rpc('year_end_equity_accounts')])
-      setYears(y); setEquity(e)
+      const [y, e, l, s, h] = await Promise.all([
+        rpc('fiscal_year_status'), rpc('year_end_equity_accounts'), rpc('entity_lock_status'),
+        rpc('year_snapshot_status'), rpc('year_end_history', { p_year: null })])
+      setYears(y); setEquity(e); setLocks(l); setSnaps(s); setHistory(h)
       return y
     } catch (e) { setErr(e.message) }
   }
   const loadPreview = async year => {
-    setPreview(null)
+    setPreview(null); setChecks(null)
     try {
-      const [p, c] = await Promise.all([rpc('year_end_preview', { p_year: year }),
-                                        rpc('year_end_closes', { p_year: year })])
-      setPreview(p); setCloses(c)
+      const [p, c, k] = await Promise.all([rpc('year_end_preview', { p_year: year }),
+                                           rpc('year_end_closes', { p_year: year }),
+                                           rpc('year_end_checks', { p_year: year })])
+      setPreview(p); setCloses(c); setChecks(k)
     }
     catch (e) { setErr(e.message) }
   }
@@ -135,15 +154,50 @@ export default function YearEnd() {
     act('cancel' + y.fiscal_year, () => rpc('cancel_fiscal_year', { p_year: y.fiscal_year }))
   }
 
+  const lockEntity = (code, through) => {
+    if (!through) { setErr('Choose the date to lock through.'); return }
+    const yearEnd = through.endsWith('-12-31')
+    if (!globalThis.confirm(
+      `Lock ${code} through ${through}?\n\n` +
+      `Nothing for ${code} dated on or before that date can then be posted, changed or removed. ` +
+      `Other entities are not affected.` +
+      (yearEnd ? `\n\nBecause this covers a year end, ${code} is closed out first (a new closing ` +
+                 `entry if anything is left) and a snapshot of ${code} is saved as filed.` : ''))) return
+    act('elock' + code, () => rpc('lock_entity_through', { p_business: code, p_through: through, p_note: null }))
+  }
+  const unlockEntity = code => {
+    if (!globalThis.confirm(`Unlock ${code}? Entries for ${code} can be posted and changed again (years locked as a whole stay locked).`)) return
+    act('eunlock' + code, () => rpc('unlock_entity', { p_business: code }))
+  }
+  const saveAsFiled = (yr, code) => {
+    if (!globalThis.confirm(
+      `Save ${code || 'every entity'}'s ${yr} figures as filed?\n\nThe trial balance and income statement ` +
+      `as they stand now become the reference that later changes are compared against.`)) return
+    act('snap' + yr + (code || ''), async () => {
+      const n = await rpc('take_year_snapshot', { p_year: yr, p_business: code || null,
+                                                  p_event: 'saved as filed', p_note: null })
+      return `Saved ${n} snapshot${n === 1 ? '' : 's'} of ${yr} as filed.`
+    })
+  }
+  const showDrift = async yr => {
+    if (drift?.year === yr) { setDrift(null); return }
+    try { setDrift({ year: yr, rows: await rpc('year_end_drift', { p_year: yr }) }) }
+    catch (e) { setErr(e.message) }
+  }
+
   const setTarget = (biz, gl) =>
     act('eq' + biz, () => rpc('set_year_end_equity_account', { p_business: biz, p_gl: gl }))
 
+  const changedSince = yr => snaps.filter(s => s.fiscal_year === yr && s.changed_accounts > 0)
+
   const statusPill = y => {
-    if (y.status === 'locked') return <span className="pill bad">Locked</span>
+    const moved = changedSince(y.fiscal_year).length > 0
+      && <span className="pill hold" title="The books differ from the latest snapshot — see As filed below">changed since filed</span>
+    if (y.status === 'locked') return <><span className="pill bad">Locked</span>{moved}</>
     if (y.status === 'closed') return y.closing_stale
-      ? <><span className="pill">Closed</span><span className="pill hold">changed since last close</span></>
-      : <span className="pill soft">Closed</span>
-    return <span className="pill">Open</span>
+      ? <><span className="pill">Closed</span><span className="pill hold">changed since last close</span>{moved}</>
+      : <><span className="pill soft">Closed</span>{moved}</>
+    return <><span className="pill">Open</span>{moved}</>
   }
 
   const shownYear = years.find(y => y.fiscal_year === open)
@@ -325,6 +379,173 @@ export default function YearEnd() {
         </div>
       )}
 
+
+      {open && checks && (
+        <div className="card">
+          <h2>
+            Before locking {open}
+            <span className="muted" style={{ fontWeight: 400 }}>
+              {' '}· {checks.filter(c => c.ok).length} of {checks.length} clear — warnings, not blocks
+            </span>
+          </h2>
+          <table>
+            <thead>
+              <tr>
+                <th style={{ width: 30 }} />
+                <th style={{ width: 200 }}>Check</th>
+                <th style={{ width: 70 }}>Entity</th>
+                <th className="num" style={{ width: 110 }}>Figure</th>
+                <th>Detail</th>
+                <th style={{ width: 190 }}>Where to fix it</th>
+              </tr>
+            </thead>
+            <tbody>
+              {checks.map((c, i) => (
+                <tr key={i}>
+                  <td style={{ color: c.ok ? '#15803d' : '#b45309', fontWeight: 700 }}>{c.ok ? '✓' : '!'}</td>
+                  <td>{c.area}</td>
+                  <td>{c.business && <span className="pill">{c.business}</span>}</td>
+                  <td className="money">{c.figure == null ? '' : money(c.figure)}</td>
+                  <td style={{ fontSize: 12 }}>{c.detail}</td>
+                  <td className="muted" style={{ fontSize: 12 }}>{c.ok ? '' : WHERE[c.go_to] || ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="hint" style={{ margin: '8px 0 0' }}>
+            Clearing accounts can rightly carry a balance at 31 December when the money is genuinely in
+            transit; the check says so rather than deciding for you. The archive is made by running
+            <b> 9 - Year-end Archive</b> in the pipeline folder.
+          </p>
+        </div>
+      )}
+
+      <div className="card">
+        <h2>Lock one entity, or lock up to a date</h2>
+        <table>
+          <thead>
+            <tr>
+              <th style={{ width: 60 }}>Entity</th>
+              <th style={{ width: 190 }} />
+              <th style={{ width: 160 }}>Locked through</th>
+              <th />
+              <th style={{ width: 330 }} />
+            </tr>
+          </thead>
+          <tbody>
+            {locks.filter(l => l.business !== 'HSE' || l.locked_through).map(l => (
+              <tr key={l.business}>
+                <td><span className="pill">{l.business}</span></td>
+                <td className="muted">{l.business_name}</td>
+                <td>{l.locked_through
+                  ? <span className="pill bad">{shortDate(l.locked_through)} {l.locked_through.slice(0, 4)}</span>
+                  : <span className="muted">not locked</span>}</td>
+                <td className="muted" style={{ fontSize: 12 }}>
+                  {l.locked_through && <>by {l.locked_by}, {when(l.locked_at)}</>}
+                </td>
+                <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                  <input type="date" value={lockDate[l.business] ?? (open ? `${open}-12-31` : today())}
+                         onChange={e => setLockDate({ ...lockDate, [l.business]: e.target.value })}
+                         style={{ width: 140 }} />{' '}
+                  <button disabled={!!busy}
+                          onClick={() => lockEntity(l.business, lockDate[l.business] ?? (open ? `${open}-12-31` : today()))}>
+                    {busy === 'elock' + l.business ? 'Locking…' : 'Lock through'}
+                  </button>{' '}
+                  {l.locked_through && (
+                    <button disabled={!!busy} onClick={() => unlockEntity(l.business)}>
+                      {busy === 'eunlock' + l.business ? 'Unlocking…' : 'Unlock'}
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="hint" style={{ margin: '8px 0 0' }}>
+          For finishing one set of books before the others (Troy's before William's), or for closing off
+          finished quarters while the year is still open. Locking through 31 December closes that entity
+          out and saves it as filed. Moving the date back unlocks the months after it.
+        </p>
+      </div>
+
+      <div className="card">
+        <h2>As filed</h2>
+        {snaps.length === 0 ? (
+          <div className="muted">
+            No snapshots yet. One is saved for every entity when a year is locked, for one entity when it
+            is locked through 31 December, or now with <i>Save as filed</i>.
+          </div>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th style={{ width: 60 }}>Year</th>
+                <th style={{ width: 60 }}>Entity</th>
+                <th>Latest snapshot</th>
+                <th className="num" style={{ width: 80 }}>Saved</th>
+                <th style={{ width: 220 }}>Since then</th>
+              </tr>
+            </thead>
+            <tbody>
+              {snaps.map(s => (
+                <tr key={s.fiscal_year + s.business}>
+                  <td>{s.fiscal_year}</td>
+                  <td><span className="pill">{s.business}</span></td>
+                  <td className="muted" style={{ fontSize: 12 }}>{s.last_event} · {when(s.last_at)} · {s.last_by}</td>
+                  <td className="num muted">{s.snapshots}</td>
+                  <td>{s.changed_accounts > 0
+                    ? <a href="#" onClick={e => { e.preventDefault(); showDrift(s.fiscal_year) }}
+                         style={{ color: '#92400e' }}>{s.changed_accounts} account{s.changed_accounts === 1 ? '' : 's'} changed</a>
+                    : <span className="muted">unchanged</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {drift && (
+          <>
+            <h2 style={{ marginTop: 14 }}>{drift.year}: what changed since it was saved</h2>
+            {drift.rows.length === 0 ? <div className="muted">Nothing.</div> : (
+              <table>
+                <thead>
+                  <tr>
+                    <th style={{ width: 60 }}>Entity</th>
+                    <th>Account</th>
+                    <th className="num">Year, as filed</th>
+                    <th className="num">Year, now</th>
+                    <th className="num">31 Dec balance, as filed</th>
+                    <th className="num">31 Dec balance, now</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {drift.rows.map((d, i) => (
+                    <tr key={i}>
+                      <td><span className="pill">{d.business}</span></td>
+                      <td>{d.number} {d.name}</td>
+                      <td className="money">{money(d.filed_year)}</td>
+                      <td className="money">{money(d.now_year)}</td>
+                      <td className="money">{money(d.filed_balance)}</td>
+                      <td className="money">{money(d.now_balance)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </>
+        )}
+        {open && (
+          <div className="bar" style={{ margin: '10px 0 0' }}>
+            <button disabled={!!busy} onClick={() => saveAsFiled(open, null)}>
+              {busy === 'snap' + open ? 'Saving…' : `Save ${open} as filed — every entity`}
+            </button>
+            <span className="muted" style={{ fontSize: 12 }}>
+              Do this when a return goes in, so later changes to {open} show up here. Amounts are
+              debit-positive, as in the ledger.
+            </span>
+          </div>
+        )}
+      </div>
+
       <div className="card">
         <h2>Where each entity's result is closed to</h2>
         <table>
@@ -354,6 +575,35 @@ export default function YearEnd() {
           of its own to close. Owner contributions and withdrawals are not closed — as in Sage, they stay
           where they are.
         </p>
+      </div>
+      <div className="card">
+        <h2>History</h2>
+        {history.length === 0 ? <div className="muted">Nothing yet.</div> : (
+          <table>
+            <thead>
+              <tr>
+                <th style={{ width: 120 }}>When</th>
+                <th style={{ width: 130 }}>What</th>
+                <th style={{ width: 50 }}>Year</th>
+                <th style={{ width: 60 }}>Entity</th>
+                <th>Detail</th>
+                <th style={{ width: 200 }}>Who</th>
+              </tr>
+            </thead>
+            <tbody>
+              {history.map((h, i) => (
+                <tr key={i}>
+                  <td className="muted" style={{ fontSize: 12 }}>{when(h.at)}</td>
+                  <td>{h.action}</td>
+                  <td>{h.fiscal_year}</td>
+                  <td>{h.business && <span className="pill">{h.business}</span>}</td>
+                  <td style={{ fontSize: 12 }}>{h.detail}</td>
+                  <td className="muted" style={{ fontSize: 12 }}>{h.by_user}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
     </div>
   )
