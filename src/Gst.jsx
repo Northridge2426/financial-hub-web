@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { rpc, supabase } from './supabase.js'
-import { money, today } from './format.js'
+import { money, today, yearStart } from './format.js'
 import PeriodPicker from './PeriodPicker.jsx'
 
 const num = v => Number(v) || 0
@@ -16,7 +16,7 @@ const signed = v => (num(v) < 0 ? '−$' : '$') + money(Math.abs(num(v)))
  * the headline number.
  */
 export default function Gst() {
-  const [from, setFrom] = useState('2026-01-01')
+  const [from, setFrom] = useState(yearStart())
   const [to, setTo] = useState(today())
   const [scope, setScope] = useState('ALL')
   const [data, setData] = useState(null)

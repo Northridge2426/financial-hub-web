@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase, rpc } from './supabase.js'
-import { money, today } from './format.js'
+import { money, today, openYearStart } from './format.js'
 import PeriodPicker from './PeriodPicker.jsx'
 import ProjectPicker from './ProjectPicker.jsx'
 import DocLink from './DocLink.jsx'
@@ -49,7 +49,7 @@ export default function Ledger() {
   const [glAccounts, setGlAccounts] = useState([])
   const [acct, setAcct] = useState('')
   const [source, setSource] = useState('hub')
-  const [from, setFrom] = useState('2026-01-01')
+  const [from, setFrom] = useState(openYearStart())
   const [to, setTo] = useState(today())
   const [rows, setRows] = useState(null)
   const [err, setErr] = useState('')

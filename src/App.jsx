@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase, rpc } from './supabase.js'
+import { setOpenYearStart } from './format.js'
 import SignIn from './SignIn.jsx'
 import HubAlerts from './HubAlerts.jsx'
 
@@ -155,6 +156,7 @@ export default function App() {
   const [openMenu, setOpenMenu] = useState(null)
   const [counts, setCounts] = useState(null)
   const [countErr, setCountErr] = useState('')
+  const [openYearReady, setOpenYearReady] = useState(false)
   const navRef = useRef(null)
 
   useEffect(() => {
@@ -190,6 +192,16 @@ export default function App() {
   // function the queue itself is filtered by, so a badge can never disagree
   // with what opening it shows. Refetched on each page change so the numbers
   // fall as you work, rather than going stale until a reload.
+  // The oldest year not yet locked: work queues default to it. Read once, before
+  // any page mounts, so a page's first query already uses it.
+  useEffect(() => {
+    if (!session) return
+    rpc('open_year_start')
+      .then(d => setOpenYearStart(d))
+      .catch(() => setOpenYearStart(null))
+      .finally(() => setOpenYearReady(true))
+  }, [session])
+
   useEffect(() => {
     if (!session) return
     rpc('web_queue_counts')
@@ -275,7 +287,7 @@ export default function App() {
 
       <div className="crumb">{current.label}</div>
 
-      <current.Component />
+      {openYearReady ? <current.Component /> : <div className="page"><div className="loading">Reading…</div></div>}
     </div>
   )
 }

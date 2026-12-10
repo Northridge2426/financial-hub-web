@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase, rpc } from './supabase.js'
-import { money, today } from './format.js'
+import { money, today, openYearStart } from './format.js'
 import DocLink, { winPath } from './DocLink.jsx'
 
 const num = v => Number(v) || 0
@@ -25,7 +25,7 @@ const signed = v => (num(v) < 0 ? '−$' : '$') + money(Math.abs(num(v)))
  * Windows path; paste it into File Explorer's address bar or Win+R to open it.
  */
 export default function Transfers() {
-  const [from, setFrom] = useState('2026-01-01')
+  const [from, setFrom] = useState(openYearStart())
   const [to, setTo] = useState(today())
   const [window, setWindow] = useState(45)
   const [plan, setPlan] = useState(null)

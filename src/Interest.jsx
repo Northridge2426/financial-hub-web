@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { rpc } from './supabase.js'
-import { money, today } from './format.js'
+import { money, today, yearStart } from './format.js'
 import PeriodPicker from './PeriodPicker.jsx'
 
 const num = v => Number(v) || 0
@@ -8,7 +8,7 @@ const num = v => Number(v) || 0
 const signed = v => (num(v) < 0 ? '−$' : '$') + money(Math.abs(num(v)))
 
 export default function Interest() {
-  const [from, setFrom] = useState('2026-01-01')
+  const [from, setFrom] = useState(yearStart())
   const [to, setTo] = useState(today())
   const [mode, setMode] = useState('shift')
   const [rows, setRows] = useState(null)

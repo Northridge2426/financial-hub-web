@@ -1,13 +1,15 @@
+import { openYearStart } from './format.js'
+
 /**
  * The date range and its snaps, as the console has them.
  *
- * "Year" is the fiscal year — from 2026-01-01, not a rolling 365 days.
- * That distinction matters: a rolling year would reach back into 2025,
- * which is a closed book and deliberately out of every queue.
+ * "Year" is from 1 January of the oldest year not yet locked — not a rolling
+ * 365 days. A rolling year would reach back into a locked year, which is
+ * deliberately out of every queue; and a year still being finished after New
+ * Year stays in view.
  *
  * Value is `{ from, to }` as ISO strings, or empty strings for no bound.
  */
-const FISCAL_START = '2026-01-01'
 
 const iso = d => d.toISOString().slice(0, 10)
 
@@ -28,7 +30,7 @@ export const SNAPS = [
   ['60d',  () => ({ from: back(60),        to: '' })],
   ['90d',  () => ({ from: back(90),        to: '' })],
   ['6m',   () => ({ from: backMonths(6),   to: '' })],
-  ['Year', () => ({ from: FISCAL_START,    to: '' })],
+  ['Year', () => ({ from: openYearStart(), to: '' })],
   ['All',  () => ({ from: '',              to: '' })],
 ]
 

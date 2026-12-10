@@ -10,7 +10,7 @@ import DrillLines from './DrillLines.jsx'
  * six entities and "what is this made of?" is always asked about one of them.
  */
 export default function Actuals() {
-  const [year, setYear] = useState('2026')
+  const [year, setYear] = useState(String(new Date().getFullYear()))
   const [kind, setKind] = useState('spending')
   const [level, setLevel] = useState('account')
   const [empty, setEmpty] = useState(false)
@@ -34,7 +34,7 @@ export default function Actuals() {
     <div className="page">
       <div className="bar">
         <select value={year} onChange={e => setYear(e.target.value)}>
-          {['2026', '2025'].map(y => <option key={y} value={y}>{y}</option>)}
+          {Array.from({ length: new Date().getFullYear() - 2024 }, (_, i) => String(new Date().getFullYear() - i)).map(y => <option key={y} value={y}>{y}</option>)}
         </select>
         <select value={kind} onChange={e => setKind(e.target.value)}>
           <option value="spending">Spending</option>

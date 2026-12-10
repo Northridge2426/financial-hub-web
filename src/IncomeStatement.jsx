@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { rpc, supabase } from './supabase.js'
-import { today } from './format.js'
+import { today, yearStart } from './format.js'
 import { useEntities } from './useEntities.js'
 import { useReportGroups } from './useReportGroups.js'
 import StatementTable from './StatementTable.jsx'
@@ -11,7 +11,7 @@ const ALL = '__ALL__'
 
 export default function IncomeStatement() {
   const [biz, setBiz] = useState('')
-  const [from, setFrom] = useState('2026-01-01')
+  const [from, setFrom] = useState(yearStart())
   const [to, setTo] = useState(today())
   const [rows, setRows] = useState(null)
   const [err, setErr] = useState('')

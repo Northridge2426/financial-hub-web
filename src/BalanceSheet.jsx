@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { rpc } from './supabase.js'
-import { money, today } from './format.js'
+import { money, today, BOOKS_START } from './format.js'
 import { useEntities } from './useEntities.js'
 import { useReportGroups } from './useReportGroups.js'
 import StatementTable from './StatementTable.jsx'
@@ -75,7 +75,7 @@ export default function BalanceSheet() {
           <div className="muted" style={{ marginBottom: 12, fontSize: 12 }}>as at {asOf}</div>
 
           <StatementTable rows={rows} sections={['Assets', 'Liabilities', 'Equity']}
-                          showBiz={multi} from="2026-01-01" to={asOf} includeOpening />
+                          showBiz={multi} from={BOOKS_START} to={asOf} includeOpening />
 
           <div className={'note ' + (off ? 'bad' : 'good')}>
             {off

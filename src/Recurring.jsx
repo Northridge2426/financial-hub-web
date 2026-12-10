@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { rpc } from './supabase.js'
-import { money, today } from './format.js'
+import { money, today, yearStart } from './format.js'
 import { useEntities } from './useEntities.js'
 import PeriodPicker from './PeriodPicker.jsx'
 
@@ -27,7 +27,7 @@ function monthList(fromYm, toYm) {
  * than two lines each full of holes.
  */
 export default function Recurring() {
-  const [from, setFrom] = useState('2026-01-01')
+  const [from, setFrom] = useState(yearStart())
   const [to, setTo] = useState(today())
   const [view, setView] = useState('condensed')
   const [biz, setBiz] = useState('')

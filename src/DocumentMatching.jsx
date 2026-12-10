@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase, rpc } from './supabase.js'
-import { money } from './format.js'
+import { money, openYearStart } from './format.js'
 import DocLink from './DocLink.jsx'
 
 const num = v => Number(v) || 0
@@ -35,7 +35,7 @@ export default function DocumentMatching() {
 
   const load = useCallback(async () => {
     setErr(''); setRows(null); setOpen(null); setCands(null)
-    try { setRows(await rpc('loose_documents', { p_from: '2026-01-01' })) }
+    try { setRows(await rpc('loose_documents', { p_from: openYearStart() })) }
     catch (e) { setErr(e.message) }
   }, [])
 

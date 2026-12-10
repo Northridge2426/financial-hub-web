@@ -14,10 +14,7 @@
  * The select shows whichever preset matches the dates on screen, so typing
  * dates by hand drops it back to "Custom".
  */
-import { today } from './format.js'
-
-/** The ledger starts here. 2025 is carried only as closing balances. */
-const BOOKS_START = '2026-01-01'
+import { today, BOOKS_START } from './format.js'
 
 const pad = n => String(n).padStart(2, '0')
 const ymd = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`           // m is 0-based

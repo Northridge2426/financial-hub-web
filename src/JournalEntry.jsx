@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase, rpc } from './supabase.js'
-import { money, today } from './format.js'
+import { money, today, openYearStart } from './format.js'
 import { useEntities } from './useEntities.js'
 import ProjectPicker from './ProjectPicker.jsx'
 
@@ -15,7 +15,7 @@ const blank = () => ({ business: '', account: '', debit: '', credit: '', memo: '
  * books. The Post button stays disabled until that holds.
  */
 export default function JournalEntry() {
-  const [from, setFrom] = useState('2026-01-01')
+  const [from, setFrom] = useState(openYearStart())
   const [to, setTo] = useState(today())
   const [rows, setRows] = useState(null)
   const [killing, setKilling] = useState(null)   // jno awaiting a reason

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase, rpc } from './supabase.js'
-import { money, today } from './format.js'
+import { money, today, yearStart } from './format.js'
 import { useEntities } from './useEntities.js'
 import ProjectLines from './ProjectLines.jsx'
 import PeriodPicker from './PeriodPicker.jsx'
@@ -22,7 +22,7 @@ export default function Projects() {
   const [projects, setProjects] = useState([])
   const [picked, setPicked] = useState([])
   const [biz, setBiz] = useState('')
-  const [from, setFrom] = useState('2026-01-01')
+  const [from, setFrom] = useState(yearStart())
   const [to, setTo] = useState(today())
   const [data, setData] = useState(null)
   const [err, setErr] = useState('')

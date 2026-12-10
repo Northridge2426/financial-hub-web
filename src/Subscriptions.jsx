@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 import { rpc } from './supabase.js'
-import { money, today } from './format.js'
+import { money, today, yearStart } from './format.js'
 import { useEntities } from './useEntities.js'
 import PeriodPicker from './PeriodPicker.jsx'
 
 const num = v => Number(v) || 0
 
 export default function Subscriptions() {
-  const [from, setFrom] = useState('2026-01-01')
+  const [from, setFrom] = useState(yearStart())
   const [to, setTo] = useState(today())
   const [biz, setBiz] = useState('')
   const [rows, setRows] = useState(null)

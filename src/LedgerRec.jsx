@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase, rpc } from './supabase.js'
-import { money, today } from './format.js'
+import { money, today, openYearStart } from './format.js'
 
 const num = v => Number(v) || 0
 const signed = v => (num(v) < 0 ? '−$' : '$') + money(Math.abs(num(v)))
@@ -32,7 +32,7 @@ const signed = v => (num(v) < 0 ? '−$' : '$') + money(Math.abs(num(v)))
 export default function LedgerRec() {
   const [accounts, setAccounts] = useState(null)
   const [gl, setGl] = useState('')
-  const [from, setFrom] = useState('2026-01-01')
+  const [from, setFrom] = useState(openYearStart())
   const [to, setTo] = useState(today())
   const [window, setWindow] = useState(7)
   const [groups, setGroups] = useState(null)

@@ -19,3 +19,17 @@ export const shortDate = iso => {
     weekday: 'short', day: 'numeric', month: 'short',
   })
 }
+
+/** 1 January of the current calendar year — the default "from" for reports.
+ *  Every entity's fiscal year is the calendar year. */
+export const yearStart = () => `${new Date().getFullYear()}-01-01`
+
+/** Where the hub's ledger begins. 2025 is carried only as closing balances. Fixed. */
+export const BOOKS_START = '2026-01-01'
+
+/** 1 January of the oldest year not yet locked — the default "from" for work
+ *  queues, so a year that is still being finished stays in view after New Year.
+ *  Loaded once at sign-in by App (open_year_start); until then, this year. */
+let openYear = null
+export const setOpenYearStart = d => { openYear = d || null }
+export const openYearStart = () => openYear || yearStart()
