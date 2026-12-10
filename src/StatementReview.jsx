@@ -231,6 +231,12 @@ export default function StatementReview() {
                 <option key={a.number} value={a.number}>{a.number} — {a.name}</option>
               ))}
             </select>
+            {/* Project tags sit in the coding row itself, beside entity and
+                account — on a line of their own under the button they were
+                missed. Tags go on the cost line only, the whole amount to each
+                project (see projects-are-tags). */}
+            <ProjectPicker value={tags} projects={projects} onChange={setTags}
+                           label="Project tags…" />
             <label className="tick" title="Split the GST out of each amount using the entity's GST paid account.">
               <input type="checkbox" checked={withGst} onChange={e => setWithGst(e.target.checked)} />
               Split the GST out
@@ -238,16 +244,9 @@ export default function StatementReview() {
             <span style={{ flex: 1 }} />
             <button onClick={() => setPicked(new Set())}>Clear</button>
             <button className="primary" disabled={!business || !account || busy} onClick={code}>
-              {busy ? 'Coding…' : `Code ${picked.size} line${picked.size === 1 ? '' : 's'}`}
+              {busy ? 'Coding…' : `Code ${picked.size} line${picked.size === 1 ? '' : 's'}${tags.length ? ` + ${tags.length} tag${tags.length === 1 ? '' : 's'}` : ''}`}
             </button>
           </div>
-
-          {projects.length > 0 && (
-            <div style={{ marginTop: 6 }}>
-              <span className="muted" style={{ fontSize: 12 }}>Projects</span>
-              <ProjectPicker value={tags} projects={projects} onChange={setTags} />
-            </div>
-          )}
 
           <div className="bar" style={{ margin: '8px 0 0', flexWrap: 'wrap' }}>
             <span className="muted" style={{ fontSize: 12 }}>Not coded here — send instead to</span>
