@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase, rpc } from './supabase.js'
 import { money, today, openYearStart } from './format.js'
-import DocLink, { winPath } from './DocLink.jsx'
+import DocLink from './DocLink.jsx'
 
 const num = v => Number(v) || 0
 const signed = v => (num(v) < 0 ? '−$' : '$') + money(Math.abs(num(v)))
@@ -337,7 +337,7 @@ function Docs({ list }) {
   if (!list || !list.length) return null
   return list.map((d, i) => (
     <DocLink key={d.kind + i} path={d.path} label={d.kind === 'stmt' ? 'stmt' : 'doc'}
-             title={`${d.label}\n${winPath(d.path)}\n\nClick to copy the path.`} />
+             title={d.label} />
   ))
 }
 

@@ -3,6 +3,7 @@ import { supabase, rpc } from './supabase.js'
 import { setOpenYearStart } from './format.js'
 import SignIn from './SignIn.jsx'
 import HubAlerts from './HubAlerts.jsx'
+import { DocSourceToggle } from './DocLink.jsx'
 
 import QuickReview from './QuickReview.jsx'
 import AllOutstanding from './AllOutstanding.jsx'
@@ -228,6 +229,7 @@ export default function App() {
           <span className="pill bad" title={'queue_counts: ' + countErr}>counts unavailable</span>
         )}
         <span className="spacer" />
+        <DocSourceToggle />
         <span className="who">{session.user.email}</span>
         <button onClick={() => supabase.auth.signOut()}>Sign out</button>
       </div>

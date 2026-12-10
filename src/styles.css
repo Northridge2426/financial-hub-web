@@ -470,3 +470,16 @@ h3.cfhead span { margin-left: auto; font-variant-numeric: tabular-nums; }
 .att-card-reference { border-left-color: #9ca3af; }
 select.att-select { font-weight: 600; border-radius: 6px; padding: 3px 6px; }
 .att-why { font-size: 12px; color: var(--ink); margin-top: 3px; }
+
+/* ---------- OneDrive / Google Drive switch (10 Dec 2026) ---------- */
+.docsrc { display: inline-flex; align-items: center; gap: 0; margin-right: 10px; font-size: 12px; }
+.docsrc-lbl { color: var(--muted); margin-right: 6px; }
+.docsrc button { padding: 3px 9px; font-size: 12px; border-radius: 0; margin: 0; }
+.docsrc button:first-of-type { border-radius: 6px 0 0 6px; }
+.docsrc button:last-of-type { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.docsrc button.on { background: #1e293b; color: #fff; border-color: #1e293b; }
+.docsrc button.on.g { background: #0f7b3f; border-color: #0f7b3f; }
+.docsrc-n { color: var(--muted); margin-left: 7px; }
+.doclink.g button { background: #ecfdf5; color: #065f46; border-color: #a7f3d0; }
+.doclink.fb button { background: #fffbeb; color: #92400e; border-color: #fde68a; }
+.doclink sup { font-size: 8px; font-weight: 700; }
