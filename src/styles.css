@@ -487,3 +487,65 @@ select.att-select { font-weight: 600; border-radius: 6px; padding: 3px 6px; }
 .doclink.fb button { background: #fffbeb; color: #92400e; border-color: #fde68a; }
 .doclink sup { font-size: 8px; font-weight: 700; }
 .doclink .ext { font-size: 10px; }
+
+/* ---------- Home ---------- */
+.homehead { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.homehead h2 { font-size: 18px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+.hometiles { margin-bottom: 12px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.hometile { text-align: left; cursor: pointer; font: inherit; color: inherit; width: 100%; }
+.hometile:hover { border-color: #c7d2fe; background: #fafbff; }
+.homecols { margin-bottom: 0; }
+.homecols > .card { margin-bottom: 12px; }
+.homeh2 { display: flex; align-items: baseline; gap: 10px; }
+.homeh2 > span:first-child { flex: 1; }
+.homecount { font-weight: 400; font-size: 12px; }
+.hometable { width: 100%; font-size: 13px; }
+.hometable td { vertical-align: middle; }
+.fine { font-size: 11.5px; }
+.warnlink { color: var(--warn); font-weight: 600; }
+.linkish.neg { color: var(--bad); font-weight: 600; }
+.linkish.warnlink { color: var(--warn); }
+
+.remcard { display: flex; flex-direction: column; }
+.remmeta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+.remtitle { font-size: 15px; font-weight: 650; margin: 8px 0 10px; line-height: 1.35; }
+.remadvice { background: #f8fafc; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+.remadvice-head { display: flex; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 650;
+  text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 4px; }
+.remadvice-head > span:first-child { flex: 1; }
+.whobadge { text-transform: none; letter-spacing: 0; font-weight: 600; font-size: 11.5px; padding: 1px 8px; border-radius: 999px; }
+.who-claude { background: #eef2ff; color: #3730a3; }
+.who-you    { background: #fffbeb; color: #92400e; }
+.who-both   { background: #f0fdf4; color: #166534; }
+.remdetail { margin-top: 8px; font-size: 12.5px; }
+.remdetail-body { margin-top: 6px; white-space: pre-wrap; color: #374151; max-height: 260px; overflow-y: auto;
+  border-left: 3px solid var(--line); padding-left: 10px; }
+.remcopy { width: 100%; margin-top: 8px; font-size: 12px; font-family: inherit; }
+.rembtns { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+
+.stmtnext { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+.stmtnext.ready { background: #fffbeb; border-color: #fde68a; }
+.stmtnext-acct { font-size: 15px; font-weight: 650; display: flex; align-items: center; gap: 4px; }
+
+.integfoot { margin-top: 10px; display: grid; gap: 4px; font-size: 13px; }
+.livechecks { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; display: grid; gap: 4px; font-size: 13px; }
+.livechecks-head { font-size: 11.5px; font-weight: 650; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.livecheck { display: grid; grid-template-columns: 56px minmax(220px, 1fr) 2fr; gap: 10px; align-items: baseline; }
+.livecheck b { text-align: right; font-variant-numeric: tabular-nums; }
+.livechecks > .linkish { justify-self: start; margin-top: 4px; }
+
+.recstats { margin-bottom: 10px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.recsummary { margin: 0 0 10px; font-size: 13px; }
+.pbar { display: block; height: 6px; border-radius: 3px; background: #e5e7eb; overflow: hidden; margin-top: 8px; }
+.pbar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+.pbar i.full { background: var(--good); }
+.pbar i.low { background: var(--warn); }
+.pbar.sm { display: inline-block; width: 96px; margin-top: 0; vertical-align: middle; }
+.pbarwrap { display: inline-flex; align-items: center; gap: 8px; }
+.clickrow { cursor: pointer; }
+.clickrow:hover td { background: #fafbff; }
+
+@media (max-width: 860px) {
+  .livecheck { grid-template-columns: 48px 1fr; }
+  .livecheck .muted { grid-column: 2; }
+}

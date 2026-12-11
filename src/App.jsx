@@ -5,6 +5,8 @@ import SignIn from './SignIn.jsx'
 import HubAlerts from './HubAlerts.jsx'
 import { DocSourceToggle } from './DocLink.jsx'
 
+import Home from './Home.jsx'
+
 import QuickReview from './QuickReview.jsx'
 import AllOutstanding from './AllOutstanding.jsx'
 import ReviewQueue from './ReviewQueue.jsx'
@@ -67,6 +69,8 @@ import Statements from './Statements.jsx'
  * write an entry", which is all ReviewQueue's editor does.
  */
 const MENUS = [
+  // Home is first and is where the hub always opens — see `pageKey` below.
+  { key: 'home', label: 'Home', pages: null, Component: Home },
   { key: 'rev', label: 'Review', pages: [
     { key: 'quick',    label: '0 · Quick review',                  Component: QuickReview },
     { key: 'invoices', label: '1 · Allocate invoices',             Component: Invoices },
@@ -146,14 +150,13 @@ const find = key => {
   return ALL.find(p => p.key === key) || ALL[0]
 }
 
-/** Remember where you were. localStorage can be empty or throw, so guard it. */
-const remembered = () => {
-  try { return localStorage.getItem('hub.page') || 'overview' } catch { return 'overview' }
-}
+/** Every load and every refresh opens on Home (William, 11 Dec 2026). The page
+ *  you were on is deliberately NOT restored — Home is the starting point. */
+const START_PAGE = 'home'
 
 export default function App() {
   const [session, setSession] = useState(undefined)   // undefined = still checking
-  const [pageKey, setPageKey] = useState(remembered)
+  const [pageKey, setPageKey] = useState(START_PAGE)
   const [openMenu, setOpenMenu] = useState(null)
   const [counts, setCounts] = useState(null)
   const [countErr, setCountErr] = useState('')
@@ -165,10 +168,6 @@ export default function App() {
     const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s))
     return () => sub.subscription.unsubscribe()
   }, [])
-
-  useEffect(() => {
-    try { localStorage.setItem('hub.page', pageKey) } catch { /* not important */ }
-  }, [pageKey])
 
   // Close an open menu on a click anywhere else, or on Escape.
   useEffect(() => {
@@ -289,7 +288,7 @@ export default function App() {
 
       <div className="crumb">{current.label}</div>
 
-      {openYearReady ? <current.Component /> : <div className="page"><div className="loading">Reading…</div></div>}
+      {openYearReady ? <current.Component onGo={pick} counts={counts} /> : <div className="page"><div className="loading">Reading…</div></div>}
     </div>
   )
 }
