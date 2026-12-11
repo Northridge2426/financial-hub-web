@@ -4,6 +4,11 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light" />
+    <!-- Where this page may send data (10 Dec 2026). If code ever got into the Hub that tried
+         to send documents or data somewhere else, the browser refuses. Supabase is the Hub's
+         database; the Google entries are the Drive file-name lookup and its sign-in. -->
+    <meta http-equiv="Content-Security-Policy"
+          content="connect-src 'self' https://*.supabase.co wss://*.supabase.co https://www.googleapis.com https://accounts.google.com https://oauth2.googleapis.com; object-src 'none'; base-uri 'self'" />
     <title>Financial Hub</title>
   </head>
   <body>
