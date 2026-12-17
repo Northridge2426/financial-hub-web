@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase, rpc } from './supabase.js'
 import { money } from './format.js'
 import { useEntities } from './useEntities.js'
@@ -24,7 +24,7 @@ const num = v => Number(v) || 0
  * and credit by hand, and skipping the GST line entirely because its amount was
  * below zero rather than above it.
  */
-export default function Invoices() {
+export default function Invoices({ onGo }) {
   const [rows, setRows] = useState(null)
   const [sel, setSel] = useState(null)
   const [lines, setLines] = useState(null)
@@ -33,6 +33,9 @@ export default function Invoices() {
   const [projects, setProjects] = useState([])
   const [gstRole, setGstRole] = useState({})     // business code -> GST account
   const [followup, setFollowup] = useState(null) // receipts found after booking
+  // The invoice just booked, kept so the match screen can show WHAT it is matching:
+  // without it the candidates were three identical rows with nothing to compare to.
+  const [booked, setBooked] = useState(null)
   const [recCount, setRecCount] = useState(null) // earlier invoices from this vendor
   const [copiedFrom, setCopiedFrom] = useState('') // the coding now in the grid came from
   const [busy, setBusy] = useState('')
@@ -41,10 +44,19 @@ export default function Invoices() {
   const entities = useEntities()
 
   const load = useCallback(async () => {
-    setErr(''); setRows(null); setSel(null); setLines(null); setFollowup(null)
-    try { setRows(await rpc('web_invoice_queue')) }
+    setErr(''); setRows(null); setSel(null); setLines(null); setFollowup(null); setBooked(null)
+    try {
+      const rs = await rpc('web_invoice_queue')
+      setRows(rs)
+      // Arriving from the Payables search with a document to open.
+      let want = null
+      try { want = sessionStorage.getItem('invoices.open'); sessionStorage.removeItem('invoices.open') } catch { /* none */ }
+      const hit = want && (rs || []).find(r => r.id === want)
+      if (hit) setTimeout(() => openRef.current && openRef.current(hit), 0)
+    }
     catch (e) { setErr(e.message) }
   }, [])
+  const openRef = useRef(null)
 
   useEffect(() => { load() }, [load])
 
@@ -65,6 +77,21 @@ export default function Invoices() {
   }, [])
 
   const accountsFor = b => accounts.filter(a => a.business === b)
+  useEffect(() => { openRef.current = open })
+
+  /**
+   * Detach the invoice from the payment the matcher paired it with. Booking
+   * settles against that payment automatically, so a wrong pairing has to be
+   * broken BEFORE booking — afterwards it is part of an entry.
+   */
+  async function unlinkPayment(r) {
+    setBusy('unlink'); setErr(''); setMsg('')
+    try {
+      setMsg(await rpc('web_unlink_document', { p_receipt: r.id, p_note: 'unlinked in Allocate invoices' }))
+      setRows(rs => rs.map(x => x.id === r.id ? { ...x, paid_by: null, payment_txn_id: null, paid_from: null } : x))
+    } catch (e) { setErr(e.message) }
+    setBusy('')
+  }
 
   async function open(r) {
     if (sel === r.id) { setSel(null); setLines(null); return }
@@ -154,6 +181,15 @@ export default function Invoices() {
 
       setMsg(settled.trim() || 'Booked to payables.')
 
+      // What now pays it, if anything — read back rather than assumed.
+      let settledTo = null
+      try {
+        const { data } = await supabase.from('receipts')
+          .select('item_state,transactions(ref,txn_date)').eq('id', sel).maybeSingle()
+        if (data && data.item_state === 'settled' && data.transactions) settledTo = data.transactions
+      } catch { /* shown without it */ }
+      setBooked({ ...inv, lines: usable, settledTo })
+
       // The slip that goes with this invoice is often already on file. Say so
       // now, while it is still in front of you, rather than leaving it to be
       // found in a queue later.
@@ -212,6 +248,33 @@ export default function Invoices() {
 
       {followup && followup.length > 0 && (
         <div className="note">
+          {booked && (
+            <div className="card" style={{ margin: '0 0 10px', padding: '8px 10px' }}>
+              <div className="fine muted" style={{ marginBottom: 4 }}>The invoice you just booked</div>
+              <div className="bar" style={{ margin: 0, flexWrap: 'wrap' }}>
+                <span className="pill">{booked.doc_type}</span>
+                <span className="muted">{booked.doc_no}</span>
+                <b>{booked.vendor}</b>
+                {booked.reference && <span className="muted">ref {booked.reference}</span>}
+                <span>invoiced <b>{booked.doc_date || '—'}</b></span>
+                {booked.due_date && <span className="muted">due {booked.due_date}</span>}
+                <span className="money"><b>${money(Math.abs(num(booked.amount)))}</b></span>
+                {num(booked.gst) !== 0 && <span className="muted">incl. ${money(Math.abs(num(booked.gst)))} GST</span>}
+                {booked.storage_path && <DocLink path={booked.storage_path} label="open the invoice" />}
+              </div>
+              <div className="fine muted" style={{ marginTop: 4 }}>
+                Coded: {(booked.lines || []).filter(l => num(l.debit)).map(l =>
+                  `${l.business} ${l.account} $${money(num(l.debit))}`).join(' · ')}
+              </div>
+              {booked.settledTo && (
+                <div className="note warn" style={{ margin: '6px 0 0' }}>
+                  Already settled against <b>{booked.settledTo.ref}</b> ({booked.settledTo.txn_date}).
+                  {' '}If that is the wrong payment, do not press “That paid it” below as well — it would
+                  settle the invoice a second time. Raise it instead so the settlement can be moved.
+                </div>
+              )}
+            </div>
+          )}
           <b>Booked — and there is a document already on file for it</b>
           <div className="fine">
             {followup.length === 1
@@ -235,7 +298,8 @@ export default function Invoices() {
                   </td>
                   <td style={{ width: 150 }}>
                     {f.txn_id && !f.reviewed && (
-                      <button disabled={busy === f.receipt_id} onClick={() => acceptPayment(f)}
+                      <button disabled={busy === f.receipt_id || !!booked?.settledTo}
+                              onClick={() => acceptPayment(f)}
                               title={f.has_entry
                                 ? 'The payment already carries its entry — this marks it reviewed.'
                                 : 'Attach this invoice to that payment and write Dr 2100 / Cr the card.'}>
@@ -325,6 +389,7 @@ export default function Invoices() {
                                 {r.doc_currency !== 'CAD' && `${r.doc_currency} ${money(r.doc_amount_ff)} @ ${r.doc_fx_rate} · `}
                                 ${money(Math.abs(num(r.amount)))} incl. ${money(Math.abs(num(r.gst)))} GST
                               </span>
+                              {r.storage_path && <DocLink path={r.storage_path} label="open the invoice" />}
                               <span style={{ flex: 1 }} />
                               <label className="tick">
                                 <input type="checkbox" checked={!!r.is_own_receipt}
@@ -332,6 +397,18 @@ export default function Invoices() {
                                 No separate receipt to come
                               </label>
                             </div>
+
+                            {r.payment_txn_id && (
+                              <div className="note" style={{ marginBottom: 8 }}>
+                                Matched to payment <b>{r.paid_by}</b>
+                                {r.paid_from && <span className="muted"> · {r.paid_from}</span>}.
+                                {' '}Booking will settle the invoice against it automatically.
+                                {' '}<button disabled={busy === 'unlink'} onClick={() => unlinkPayment(r)}
+                                        title="Detach this invoice from that payment. The matcher will not pair them again.">
+                                  {busy === 'unlink' ? 'Unlinking…' : 'Not this payment — unlink'}
+                                </button>
+                              </div>
+                            )}
 
                             {creditNote && (
                               <div className="note warn" style={{ marginBottom: 8 }}>

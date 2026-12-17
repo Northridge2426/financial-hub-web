@@ -8,6 +8,142 @@ import { useEntities } from './useEntities.js'
 
 const num = v => Number(v) || 0
 
+/** Lower-cased text a payable can be found by: our number, the vendor's, the amount. */
+const haystack = r => [r.doc_no, r.doc_vendor, r.doc_reference, r.business,
+  r.doc_date, money(r.balance), String(r.balance ?? '')].join(' ').toLowerCase()
+
+/** PostgREST's or() is comma- and bracket-delimited, so those cannot ride in a value. */
+const safeTerm = q => q.replace(/[,()*%\\]/g, ' ').trim()
+
+/**
+ * The search box only filters what is outstanding. A document that has not been
+ * booked yet — still in 1 · Allocate invoices — or one already paid is not a
+ * payable, and a search that came back empty for it read as "it doesn't exist".
+ * So the same words are looked up across every document, and each hit says
+ * where it actually lives.
+ */
+function Elsewhere({ q, shownIds, onGo }) {
+  const [hits, setHits] = useState(null)
+  const [err, setErr] = useState('')
+  const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState('')
+  const [tick, setTick] = useState(0)
+  const shownKey = [...shownIds].sort().join(',')
+
+  useEffect(() => {
+    const term = safeTerm(q)
+    if (term.length < 3) { setHits(null); return }
+    let live = true
+    const t = setTimeout(async () => {
+      try {
+        setErr('')
+        const amt = Number(term.replace(/[$\s]/g, ''))
+        const ors = [`doc_no.ilike.*${term}*`, `doc_vendor.ilike.*${term}*`, `doc_reference.ilike.*${term}*`]
+        if (Number.isFinite(amt) && amt > 0) ors.push(`doc_amount.eq.${amt}`)
+        const { data, error } = await supabase.from('receipts')
+          .select('id,doc_no,doc_type,doc_vendor,doc_reference,doc_date,doc_amount,journal_no,gj_entry_id,transaction_id,storage_path,item_state')
+          .or(ors.join(',')).order('doc_date', { ascending: false }).limit(25)
+        if (error) throw new Error(error.message)
+        const found = (data || []).filter(r => !shownIds.has(r.id))
+        const ids = found.map(r => r.id)
+        const tIds = [...new Set(found.map(r => r.transaction_id).filter(Boolean))]
+        const [q1, t1] = await Promise.all([
+          ids.length ? supabase.from('v_invoice_queue').select('id').in('id', ids) : { data: [] },
+          tIds.length ? supabase.from('transactions')
+            .select('id,ref,txn_date,status,provisional,adopted_at,accounts(name)').in('id', tIds) : { data: [] },
+        ])
+        const inQueue = new Set((q1.data || []).map(x => x.id))
+        const txn = Object.fromEntries((t1.data || []).map(x => [x.id, x]))
+        if (live) setHits(found.map(r => ({ ...r, inQueue: inQueue.has(r.id), txn: txn[r.transaction_id] || null })))
+      } catch (e) { if (live) setErr(e.message) }
+    }, 300)
+    return () => { live = false; clearTimeout(t) }
+  }, [q, shownKey, tick])  // the Set is new every render; its contents are what matter
+
+  async function unlink(r) {
+    setBusy(r.id); setErr(''); setMsg('')
+    try {
+      setMsg(await rpc('web_unlink_document', { p_receipt: r.id, p_note: 'unlinked from Payables search' }))
+      setTick(x => x + 1)
+    } catch (e) { setErr(e.message) }
+    setBusy('')
+  }
+
+  function openInQueue(r) {
+    try { sessionStorage.setItem('invoices.open', r.id) } catch { /* opens unselected */ }
+    onGo && onGo('invoices')
+  }
+
+  if (safeTerm(q).length < 3) return null
+  if (err) return <div className="err">{err}</div>
+  if (!hits) return <div className="loading">Looking across all documents…</div>
+  if (!hits.length) return null
+
+  return (
+    <div className="card">
+      <h2>Not outstanding payables — but these match</h2>
+      {msg && <div className="note good">{msg}</div>}
+      <table>
+        <thead>
+          <tr>
+            <th style={{ width: 100 }}>Doc no.</th>
+            <th>Vendor</th>
+            <th style={{ width: 96 }}>Dated</th>
+            <th className="num" style={{ width: 96 }}>Amount</th>
+            <th>Where it is</th>
+            <th style={{ width: 210 }}>Matched to</th>
+            <th style={{ width: 150 }} />
+          </tr>
+        </thead>
+        <tbody>
+          {hits.map(r => {
+            const booked = !!(r.journal_no || r.gj_entry_id)
+            const t = r.txn
+            const retired = t && t.provisional && (t.adopted_at || t.status === 'ignored')
+            return (
+              <tr key={r.id}>
+                <td className="muted">{r.doc_no}</td>
+                <td>
+                  {r.doc_vendor || '—'}
+                  {r.doc_reference && <div className="muted" style={{ fontSize: 11 }}>{r.doc_reference}</div>}
+                  {r.storage_path && <DocLink path={r.storage_path} label={r.doc_type || 'document'} />}
+                </td>
+                <td>{r.doc_date || ''}</td>
+                <td className="money">${money(r.doc_amount)}</td>
+                <td style={{ fontSize: 12 }}>
+                  {r.inQueue ? <span className="pill hold">not booked — in 1 · Allocate invoices</span>
+                    : booked ? <span className="pill soft">booked{r.journal_no ? ' as ' + r.journal_no : ''} — paid</span>
+                    : r.item_state === 'void' ? <span className="pill soft">void</span>
+                    : <span className="pill soft">{r.doc_type || 'document'} — not a payable</span>}
+                </td>
+                <td style={{ fontSize: 12 }}>
+                  {!t && <span className="muted">nothing</span>}
+                  {t && <>
+                    {t.ref} · {t.txn_date}
+                    <div className="muted" style={{ fontSize: 11 }}>
+                      {t.accounts?.name}{retired ? ' · retired provisional' : ''}
+                    </div>
+                    {retired && <span className="pill hold">wrong — that line is already used up</span>}
+                  </>}
+                </td>
+                <td>
+                  {r.inQueue && <button onClick={() => openInQueue(r)}>Open it</button>}{' '}
+                  {t && !booked && (
+                    <button disabled={busy === r.id} onClick={() => unlink(r)}
+                            title="Detach this document from that transaction. The matcher will not pair these two again.">
+                      {busy === r.id ? 'Unlinking…' : 'Unlink'}
+                    </button>
+                  )}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 /**
  * How the outstanding list is ordered. Sorting happens here, not in the query:
  * every open invoice is already loaded, so re-asking the database to reorder
@@ -289,7 +425,7 @@ function PayableCoding({ receiptId, onSaved }) {
  * (views don't carry them), so `doc_no` is fetched separately and joined here
  * by receipt_id. Two small queries beat one that cannot be expressed.
  */
-export default function Payables() {
+export default function Payables({ onGo }) {
   const [rows, setRows] = useState(null)
   const [control, setControl] = useState([])
   const [err, setErr] = useState('')
@@ -300,6 +436,7 @@ export default function Payables() {
   const [invJno, setInvJno] = useState('')
   const [allowDiff, setAllowDiff] = useState(false)
   const [open, setOpen] = useState(null)   // receipt_id of the row showing its coding
+  const [q, setQ] = useState('')
   // Remembered per browser: pages mount fresh on every switch, so without this
   // the choice would reset each time you came back. Storage can be blocked, so
   // a failure just means the default.
@@ -345,7 +482,9 @@ export default function Payables() {
   const total = rows.reduce((a, r) => a + Number(r.balance || 0), 0)
   const overdue = rows.filter(r => Number(r.days_overdue) > 0)
   const offBy = control.filter(c => Math.abs(Number(c.difference)) > 0.01)
-  const shownRows = sortRows(rows, sort)
+  const needle = q.trim().toLowerCase()
+  const shownRows = sortRows(needle ? rows.filter(r => haystack(r).includes(needle)) : rows, sort)
+  const shownIds = new Set(shownRows.map(r => r.receipt_id))
 
   /**
    * Repair: a payment posted here and an invoice posted here that nobody joined.
@@ -437,7 +576,18 @@ export default function Payables() {
         <select id="apSort" value={sort} onChange={e => setSort(e.target.value)}>
           {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
         </select>
+        <span style={{ width: 16 }} />
+        <input type="search" value={q} style={{ width: 280 }}
+               placeholder="Search — doc no., vendor, reference, amount"
+               onChange={e => setQ(e.target.value)} aria-label="Search payables" />
+        {needle && (
+          <span className="muted" style={{ fontSize: 12 }}>
+            {shownRows.length} of {rows.length} outstanding
+          </span>
+        )}
       </div>
+
+      <Elsewhere q={q} shownIds={shownIds} onGo={onGo} />
 
       <div className="card">
         <table>
@@ -458,6 +608,11 @@ export default function Payables() {
             {rows.length === 0 && (
               <tr><td colSpan={9} className="muted">
                 Nothing outstanding. Invoices appear here once booked to payables.
+              </td></tr>
+            )}
+            {rows.length > 0 && shownRows.length === 0 && (
+              <tr><td colSpan={9} className="muted">
+                No outstanding payable matches “{q}”.
               </td></tr>
             )}
             {shownRows.flatMap(r => {
@@ -501,8 +656,9 @@ export default function Payables() {
             })}
             {rows.length > 0 && (
               <tr className="total">
-                <td colSpan={6}>Total outstanding</td>
-                <td className="money">${money(total)}</td>
+                <td colSpan={6}>{needle ? 'Shown' : 'Total outstanding'}</td>
+                <td className="money">${money(needle
+                  ? shownRows.reduce((a, r) => a + Number(r.balance || 0), 0) : total)}</td>
                 <td colSpan={2} />
               </tr>
             )}
