@@ -163,6 +163,26 @@ export function DocSourceToggle() {
   )
 }
 
+// ---------------------------------------------------------------- document types
+/**
+ * What each document is, as a tag (18 Dec 2026). `receipts.doc_type` and
+ * `document_attachments.role` share one vocabulary here, so an invoice reads
+ * "Invoice" and the email kept with it reads "Email" wherever they appear.
+ */
+const DOC_TYPES = {
+  invoice: 'Invoice',
+  receipt: 'Receipt',
+  email: 'Email',
+  statement: 'Statement',
+  stmt: 'Statement',
+  transfer_confirmation: 'Transfer confirmation',
+  remittance: 'Remittance',
+  other: 'Document',
+  document: 'Document',
+}
+export const docTypeLabel = k =>
+  DOC_TYPES[k] || (k ? String(k).replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()) : 'Document')
+
 // ---------------------------------------------------------------- the button
 export default function DocLink({ path, label = 'doc', title }) {
   const s = useDocSource()
@@ -220,7 +240,8 @@ export default function DocLink({ path, label = 'doc', title }) {
   return (
     <span className={cls}>
       <button onClick={click} title={tip}>
-        {state === 'copied' ? '✓ copied' : state === 'opening' ? '…' : label}
+        {state === 'copied' ? '✓ copied' : state === 'opening' ? '…'
+          : label === 'copy path' && r.url ? 'open' : label}
         {mark && !state ? <sup> {mark}</sup> : null}
         {r.url && !state ? <span className="ext"> ↗</span> : null}
       </button>

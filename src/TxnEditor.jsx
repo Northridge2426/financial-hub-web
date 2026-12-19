@@ -63,7 +63,7 @@ const OPEN_FOR = {
   docs:     { pay: true },
 }
 
-export default function TxnEditor({ txn, kind, onDone }) {
+export default function TxnEditor({ txn, kind, onDone, initialTab }) {
   const opens = OPEN_FOR[kind] || (String(kind || '').startsWith('vg:') ? { entry: true } : { entry: true })
   const [seedSource, setSeedSource] = useState(null)
   const [suggestion, setSuggestion] = useState([])
@@ -82,7 +82,7 @@ export default function TxnEditor({ txn, kind, onDone }) {
   const [docCount, setDocCount] = useState('')
   const [apBooked, setApBooked] = useState('')
   const [applied, setApplied] = useState(null)
-  const [tab, setTab] = useState(() => lastTab[kind] || (opens.pay ? 'pay' : 'entry'))
+  const [tab, setTab] = useState(() => initialTab || lastTab[kind] || (opens.pay ? 'pay' : 'entry'))
   const pickTab = k => { lastTab[kind] = k; setTab(k) }
   const [txnNote, setTxnNote] = useState('')
   const [bankAccounts, setBankAccounts] = useState([])

@@ -2,8 +2,103 @@ import { useEffect, useMemo, useState } from 'react'
 import DateRange from './DateRange.jsx'
 import { supabase, rpc } from './supabase.js'
 import { money } from './format.js'
+import TxnEditor from './TxnEditor.jsx'
+import { ROUTES } from './ThisIsA.jsx'
 
 const num = v => Number(v) || 0
+
+/**
+ * Queue 9's own label is "Reviewed — reopen one", which reads as "done". A line
+ * only reaches THIS page when it carries no entry, so here the honest name is
+ * what is actually wrong with it: marked reviewed, nothing booked.
+ */
+const QUEUE_LABEL = { reviewed: 'Reviewed, nothing booked' }
+const QUEUE_TIP = {
+  reviewed: 'Marked reviewed, but no journal entry exists for it and nothing records where it is booked. '
+    + 'Open it and either code it, put it back in the review queues, or say where it is booked.',
+}
+
+/**
+ * The actions this page was missing (18 Dec 2026): move a line to the queue that
+ * should handle it, or say it is booked somewhere it cannot see. Coding it, and
+ * the per-document "This is a…", are in the editor underneath.
+ */
+function OutstandingActions({ row, onDone }) {
+  const [receipts, setReceipts] = useState(null)
+  const [to, setTo] = useState('')
+  const [where, setWhere] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+
+  useEffect(() => {
+    supabase.from('receipts').select('id').eq('transaction_id', row.id)
+      .then(({ data }) => setReceipts(data || []))
+  }, [row.id])
+
+  const reviewed = ['reviewed', 'in_review', 'needs_info'].includes(row.status)
+  const oneDoc = receipts && receipts.length === 1 ? receipts[0].id : null
+  const docRoutes = ROUTES.filter(([k, , , needsDoc]) => needsDoc && k !== 'transfer')
+
+  async function run(fn) {
+    setBusy(true); setErr('')
+    try {
+      const res = await fn()
+      setTo(''); setWhere('')
+      if (onDone) onDone(typeof res === 'string' ? res : '')
+    } catch (e) { setErr(e.message) }
+    setBusy(false)
+  }
+
+  function move() {
+    if (!to) return
+    if (to === 'reopen')
+      return run(() => rpc('web_outstanding_action', { p_txn: row.id, p_action: 'reopen' }))
+    return run(() => rpc('web_route_transaction', {
+      p_txn: row.id, p_as: to, p_receipt: to === 'transfer' ? null : oneDoc,
+    }))
+  }
+
+  return (
+    <div style={{ marginBottom: 8 }}>
+      <div className="bar" style={{ margin: 0 }}>
+        <span style={{ fontSize: 12.5, fontWeight: 560 }}>Move to</span>
+        <select value={to} onChange={e => setTo(e.target.value)} disabled={busy} style={{ maxWidth: 330 }}>
+          <option value="">— pick a queue —</option>
+          {reviewed && (
+            <option value="reopen">Back to the review queues (unmark reviewed)</option>
+          )}
+          {!row.is_transfer && (
+            <option value="transfer">3 · Transfers and payments</option>
+          )}
+          {oneDoc && docRoutes.map(([k, text, where]) => (
+            <option key={k} value={k} title={where}>{text} — {where}</option>
+          ))}
+        </select>
+        <button disabled={!to || busy} onClick={move}>{busy ? 'Moving…' : 'Move'}</button>
+        {receipts && receipts.length > 1 && (
+          <span className="muted" style={{ fontSize: 11.5 }}>
+            {receipts.length} documents — say what each one is under Source documents below.
+          </span>
+        )}
+      </div>
+      <div className="bar" style={{ margin: '6px 0 0' }}>
+        <span style={{ fontSize: 12.5, fontWeight: 560 }}>Already booked elsewhere</span>
+        <input value={where} onChange={e => setWhere(e.target.value)} disabled={busy}
+               placeholder="Where — e.g. CIBC 1020 bank rec adjustment, BRA 5690, 25 Jun"
+               style={{ flex: 1, minWidth: 260 }}
+               onKeyDown={e => { if (e.key === 'Enter' && where.trim()) run(() =>
+                 rpc('web_outstanding_action', { p_txn: row.id, p_action: 'accounted', p_note: where.trim() })) }} />
+        <button disabled={!where.trim() || busy}
+                title="Takes it off this page without booking anything. The note is kept on the line so it can be found again."
+                onClick={() => run(() =>
+                  rpc('web_outstanding_action', { p_txn: row.id, p_action: 'accounted', p_note: where.trim() }))}>
+          Mark as booked elsewhere
+        </button>
+      </div>
+      {err && <div className="err" style={{ marginTop: 6 }}>{err}</div>}
+    </div>
+  )
+}
 
 /**
  * All outstanding — everything still uncoded, whatever the reason.
@@ -27,6 +122,25 @@ export default function AllOutstanding() {
   const [noteText, setNoteText] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
+  const [opened, setOpened] = useState(null)      // { id, tab } — the row open in the editor
+  const [openTxn, setOpenTxn] = useState(null)    // that row's transaction, as the editor wants it
+
+  /** Open a row in the full editor — documents, coding, "This is a…". */
+  async function openRow(id, tab) {
+    if (opened && opened.id === id && opened.tab === tab) { setOpened(null); setOpenTxn(null); return }
+    setOpened({ id, tab }); setOpenTxn(null)
+    const { data, error } = await supabase.from('transactions')
+      .select('id,ref,txn_date,amount,account_id,description_raw,direction,gst_amount,is_transfer,journal_hold,journal_hold_reason,status,accounts(name)')
+      .eq('id', id).single()
+    if (error) { setErr(error.message); return }
+    setOpenTxn({ ...data, account: data.accounts?.name })
+  }
+
+  /** After an action: refresh, and say what happened even if the row has gone. */
+  async function afterAction(text) {
+    if (text) setMsg(text)
+    await Promise.all([load(), loadQueues()])
+  }
 
   /**
    * Which queue each row is in.
@@ -129,6 +243,8 @@ export default function AllOutstanding() {
       <p className="hint">
         Everything still uncoded, whatever the reason — the catch-all behind the numbered queues.
         The <b>why</b> column is the view's own account of what is holding each line up.
+        <b> open</b> a line to see its documents, code it, move it to another queue, or say it is
+        already booked elsewhere.
       </p>
 
       <div className="bar">
@@ -155,6 +271,8 @@ export default function AllOutstanding() {
         <span className="muted" style={{ fontSize: 12 }}>{shown.length} of {rows.length}</span>
       </div>
 
+      {msg && <div className="note good" style={{ marginBottom: 10 }}>{msg}</div>}
+
       <div className="grid" style={{ marginBottom: 14 }}>
         <div className="stat"><div className="n">{shown.length}</div><div className="l">still uncoded</div></div>
         <div className="stat"><div className="n">${money(total)}</div><div className="l">total</div></div>
@@ -177,7 +295,7 @@ export default function AllOutstanding() {
               <th style={{ width: 120 }}>Group</th>
               <th style={{ width: 150 }}>Queue</th>
               <th style={{ width: 230 }}>Why it is still here</th>
-              <th style={{ width: 70 }} />
+              <th style={{ width: 96 }} />
             </tr>
           </thead>
           <tbody>
@@ -209,7 +327,8 @@ export default function AllOutstanding() {
                   {queuesFor(r.id).length === 0
                     ? <span className="pill hold" title="In none of the queues — this page is the only place it appears.">no queue</span>
                     : queuesFor(r.id).map(qq => (
-                        <span key={qq.k} className="pill soft" title={qq.label}>{qq.label}</span>
+                        <span key={qq.k} className={'pill ' + (QUEUE_LABEL[qq.k] ? 'hold' : 'soft')}
+                              title={QUEUE_TIP[qq.k] || qq.label}>{QUEUE_LABEL[qq.k] || qq.label}</span>
                       ))}
                 </td>
                 <td style={{ fontSize: 11.5 }}>
@@ -225,15 +344,23 @@ export default function AllOutstanding() {
                     {r.is_transfer && <span className="pill hold">transfer</span>}
                     {r.paired && <span className="pill soft">paired {r.pair_ref || ''}</span>}
                     {num(r.docs) > 0 && (
-                      <span className="pill soft">
+                      <button className="pill soft" style={{ cursor: 'pointer', border: 0 }}
+                              title="Show the documents — each one opens from its own button"
+                              onClick={() => openRow(r.id, 'docs')}>
                         {r.docs} doc{num(r.docs) === 1 ? '' : 's'}
-                        {num(r.docs_with_file) < num(r.docs) && ' (no file)'}
-                      </span>
+                        {num(r.docs_with_file) < num(r.docs) && ' (no file)'} ▸
+                      </button>
                     )}
                     {r.has_statement && <span className="pill">stmt</span>}
                   </div>
                 </td>
-                <td style={{ fontSize: 11 }}>
+                <td style={{ fontSize: 11, whiteSpace: 'nowrap' }}>
+                  <button className={opened?.id === r.id ? 'primary' : ''}
+                          style={{ padding: '1px 8px', fontSize: 11, marginRight: 4 }}
+                          title="Open it: documents, coding, move it to another queue"
+                          onClick={() => openRow(r.id, opened?.id === r.id ? opened.tab : 'entry')}>
+                    {opened?.id === r.id ? 'close' : 'open'}
+                  </button>
                   <button style={{ padding: '1px 8px', fontSize: 11 }}
                           title="Say what should happen to this line. The 07:00 task works the note and writes the answer back underneath."
                           onClick={() => { setNoting(noting === r.id ? null : r.id); setNoteText('') }}>
@@ -241,6 +368,17 @@ export default function AllOutstanding() {
                   </button>
                 </td>
               </tr>,
+              opened?.id === r.id && (
+                <tr key={r.id + '-o'} className="expand">
+                  <td colSpan={9}>
+                    <OutstandingActions row={r} onDone={afterAction} />
+                    {openTxn && openTxn.id === r.id
+                      ? <TxnEditor key={r.id + opened.tab} txn={openTxn} kind="outstanding"
+                                   initialTab={opened.tab} onDone={() => afterAction('')} />
+                      : <div className="loading">Opening…</div>}
+                  </td>
+                </tr>
+              ),
               noting === r.id && (
                 <tr key={r.id + '-n'} className="expand">
                   <td colSpan={9}>

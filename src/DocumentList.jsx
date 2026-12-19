@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { rpc } from './supabase.js'
 import { money } from './format.js'
-import DocLink from './DocLink.jsx'
+import DocLink, { docTypeLabel } from './DocLink.jsx'
 import ThisIsA from './ThisIsA.jsx'
 
 const num = v => Number(v) || 0
@@ -17,7 +17,55 @@ const num = v => Number(v) || 0
  *
  * Only documents attached to THIS transaction can be reclassified. One filed
  * against the journal entry belongs to that entry, not to this row.
+ *
+ * TAGS (18 Dec 2026). Each document's type is its button: "Invoice", "Receipt",
+ * "Statement" — click it to open the file (or copy its path, per the Documents
+ * switch). A file kept WITH a document (document_attachments — the email behind
+ * an invoice) is a second tag on the same row, not a row of its own, so one
+ * document can read Invoice + Email.
  */
+
+/** web_document_rows adds `attached_to`; until it exists, fall back to the old call. */
+async function fetchRows(txnId) {
+  try {
+    return await rpc('web_document_rows', { p_txn: txnId })
+  } catch (e) {
+    if (!/web_document_rows|function|schema cache/i.test(e.message || '')) throw e
+    return rpc('web_transaction_documents', { p_txn: txnId })
+  }
+}
+
+/** Main documents, each carrying the files kept with it. */
+function group(rows) {
+  const extras = new Map()
+  const main = []
+  for (const d of rows || []) {
+    if (d.attached_to) {
+      if (!extras.has(d.attached_to)) extras.set(d.attached_to, [])
+      extras.get(d.attached_to).push(d)
+    } else main.push(d)
+  }
+  // Older function: attachments come back as their own rows with no receipt id
+  // and a label "vendor — filename". Leave them as rows rather than guess.
+  return main.map(d => ({ ...d, extras: (d.receipt_id && extras.get(d.receipt_id)) || [] }))
+}
+
+export function DocTags({ d }) {
+  const tip = [d.label, d.reference].filter(Boolean).join(' · ')
+  return (
+    <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 2 }}>
+      {d.has_file
+        ? <DocLink path={d.path} label={docTypeLabel(d.kind)} title={tip} />
+        : <span className="pill hold"
+                title="Recorded from an email — vendor, date and amount only. No file was ever saved.">
+            {docTypeLabel(d.kind)} · no file
+          </span>}
+      {(d.extras || []).map((x, i) => (
+        <DocLink key={i} path={x.path} label={docTypeLabel(x.kind)} title={x.label} />
+      ))}
+    </span>
+  )
+}
 
 export default function DocumentList({ txnId, onChanged, onCount, readOnly = false }) {
   const [docs, setDocs] = useState(null)
@@ -26,14 +74,13 @@ export default function DocumentList({ txnId, onChanged, onCount, readOnly = fal
   const load = useCallback(async () => {
     setErr('')
     try {
-      const d = await rpc('web_transaction_documents', { p_txn: txnId })
+      const d = group(await fetchRows(txnId))
       setDocs(d)
       if (onCount) onCount(documentsCount(d))
     } catch (e) { setErr(e.message) }
   }, [txnId, onCount])
 
   useEffect(() => { setDocs(null); load() }, [load])
-
 
   if (err && !docs) return <div className="err">{err}</div>
   if (!docs) return <div className="loading">Reading documents…</div>
@@ -47,9 +94,7 @@ export default function DocumentList({ txnId, onChanged, onCount, readOnly = fal
         <tbody>
           {docs.map((d, i) => (
             <tr key={i}>
-              <td style={{ width: 86 }}>
-                <span className={'pill ' + (d.kind === 'statement' ? '' : 'soft')}>{d.kind}</span>
-              </td>
+              <td style={{ width: 190 }}><DocTags d={d} /></td>
               <td>
                 {d.label}
                 {d.reference && <span className="muted"> · {d.reference}</span>}
@@ -66,14 +111,6 @@ export default function DocumentList({ txnId, onChanged, onCount, readOnly = fal
               <td style={{ width: 96 }} className="muted">{d.doc_date || ''}</td>
               <td className="money" style={{ width: 110 }}>
                 {num(d.amount) ? '$' + money(d.amount) : ''}
-              </td>
-              <td style={{ width: 130 }}>
-                {d.has_file
-                  ? <DocLink path={d.path} label="copy path" />
-                  : <span className="muted" style={{ fontSize: 11 }}
-                          title="Recorded from an email — vendor, date and amount only. No file was ever saved.">
-                      no file
-                    </span>}
               </td>
             </tr>
           ))}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase, rpc } from './supabase.js'
 import { money } from './format.js'
-import DocLink from './DocLink.jsx'
+import DocLink, { docTypeLabel } from './DocLink.jsx'
 import ReceiptLines from './ReceiptLines.jsx'
 import ProjectPicker from './ProjectPicker.jsx'
 import { useEntities } from './useEntities.js'
@@ -106,7 +106,7 @@ function Elsewhere({ q, shownIds, onGo }) {
                 <td>
                   {r.doc_vendor || '—'}
                   {r.doc_reference && <div className="muted" style={{ fontSize: 11 }}>{r.doc_reference}</div>}
-                  {r.storage_path && <DocLink path={r.storage_path} label={r.doc_type || 'document'} />}
+                  {r.storage_path && <DocLink path={r.storage_path} label={docTypeLabel(r.doc_type)} />}
                 </td>
                 <td>{r.doc_date || ''}</td>
                 <td className="money">${money(r.doc_amount)}</td>
