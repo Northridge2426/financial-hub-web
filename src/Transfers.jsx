@@ -68,7 +68,9 @@ export default function Transfers() {
         rpc('web_transfer_match_plan', args),
         rpc('web_tp_unmatched', args),
       ])
-      const open = p.filter(r => !r.already_paired)
+      // A pair the auto-pairer linked is NOT finished: nothing is posted until it is
+      // accepted here. Hiding these left 14 transfers unposted (21 Dec 2026).
+      const open = p
       setPlan(open)
       setLegs(l)
       loadDocs([...open.flatMap(r => [r.leg_id, r.cpty_id]), ...l.map(r => r.leg_id)], true)
@@ -165,6 +167,11 @@ export default function Transfers() {
                 <span className={'pill ' + (num(r.confidence) >= 80 ? 'soft' : 'hold')}>
                   {r.confidence}%
                 </span>
+                {r.already_paired && (
+                  <span className="pill hold" title="The Hub linked these two lines when they loaded. Nothing is posted until you accept.">
+                    linked, not posted
+                  </span>
+                )}
                 {r.cross_entity && <span className="pill hold">across entities</span>}
                 {num(r.candidates) > 1 && (
                   <span className="pill hold">{r.candidates} candidates</span>
